@@ -32,6 +32,8 @@ describe('AI Service', () => {
             throw new Error('API down');
         });
         const res = await aiService.generateResult('hi');
-        expect(res).toContain('AI error: API down');
+        // Internal error details must never reach the client.
+        expect(res).toContain('temporarily unavailable');
+        expect(res).not.toContain('API down');
     });
 });

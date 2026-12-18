@@ -1,15 +1,22 @@
 import * as ai from '../services/ai.service.js';
 import { logger } from '../utils/logger.js';
 import response from '../utils/response.js';
+import { getUserGoogleApiKey } from '../services/user.service.js';
+
+const lookupKey = async (req) => {
+    try { return await getUserGoogleApiKey(req.user && req.user._id); } catch (e) { return undefined; }
+};
+
+const MAX_PROMPT_LENGTH = 8000;
 
 
 export const getResult = async (req, res) => {
     try {
         const { prompt } = req.query;
-        if (typeof prompt !== 'string' || prompt.trim().length === 0) {
+        if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > MAX_PROMPT_LENGTH) {
             return response.error(res, 'Prompt is required', 400);
         }
-        const result = await ai.generateResult(prompt);
+        const result = await ai.generateResult(prompt, await lookupKey(req));
         // If result is a stringified object, parse it
         let responseText;
         try {
@@ -28,11 +35,12 @@ export const getResult = async (req, res) => {
 
 export const postResult = async (req, res) => {
     try {
-        const { prompt, userApiKey } = req.body;
-        if (!prompt) {
+        const { prompt } = req.body || {};
+        if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > MAX_PROMPT_LENGTH) {
             return response.error(res, 'Prompt is required', 400);
         }
-        const result = await ai.generateResult(prompt, userApiKey);
+        // The key comes from the stored profile, never from the request body.
+        const result = await ai.generateResult(prompt, await lookupKey(req));
         // If result is a stringified object, parse it
         let responseText;
         try {

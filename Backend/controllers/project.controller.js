@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js';
 export const getAllProject = async (req, res) => {
     try {
         // Find all projects where user is a member
-        const projects = await projectModel.find({ users: { $in: [req.user._id] } });
+        const projects = await projectModel.find({ users: { $in: [req.user._id] } }, '-fileTree');
         res.status(200).json({ projects });
     } catch (err) {
         logger.error('getAllProject error:', err);
@@ -27,15 +27,20 @@ export const createProject = async (req, res) => {
         if (!name || !category) {
             return res.status(400).json({ error: 'Name and category are required' });
         }
-        // Create new project
-        const project = await projectModel.create({
+        const project = await projectService.createProject({
             name,
             category,
-            users: users ? [...users, req.user._id] : [req.user._id],
-            createdBy: req.user._id
+            users: Array.isArray(users) ? users : [],
+            userId: req.user._id
         });
         return response.success(res, { project }, 'Project created successfully', 201);
     } catch (err) {
+        if (err && err.message === 'Project name already exists') {
+            return res.status(409).json({ error: err.message });
+        }
+        if (err && err.message === 'Invalid user id') {
+            return res.status(400).json({ error: err.message });
+        }
         logger.error('createProject error:', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -66,7 +71,7 @@ export const updateProjectSidebarSettings = async (req, res) => {
         const result = await projectService.updateSidebarSettings(projectId, req.user._id, sidebar);
         return response.success(res, { sidebar: result });
     } catch (err) {
-        const status = err.message === 'Unauthorized access' ? 401 : (err.message === 'Project not found' ? 404 : 400);
+        const status = err.message === 'Unauthorized access' ? 403 : (err.message === 'Project not found' ? 404 : 400);
         return response.error(res, err.message, status);
     }
 };
@@ -120,7 +125,7 @@ export const getProjectCountsByCategory = async (req, res) => {
 
 export const getProjectShowcase = async (req, res) => {
     try {
-        const projects = await projectModel.find({}).sort({ users: -1 }).limit(10);
+        const projects = await projectService.getShowcase();
         res.status(200).json({ projects });
     } catch (error) {
         logger.error('getProjectShowcase error:', error);
@@ -137,7 +142,7 @@ export const getProjectById = async (req, res) => {
         return response.success(res, { project });
     } catch (err) {
         logger.error('getProjectById error:', err);
-        const status = err.message === 'Unauthorized access' ? 401 : 400;
+        const status = err.message === 'Unauthorized access' ? 403 : (err.message === 'Project not found' ? 404 : 400);
         res.status(status).json({ error: err.message })
     }
 }
@@ -154,7 +159,7 @@ export const updateFileTree = async (req, res) => {
         return response.success(res, { project }, 'File tree updated successfully');
     } catch (err) {
         logger.error('updateFileTree error:', err);
-        const status = err.message === 'Unauthorized access' ? 401 : 400;
+        const status = err.message === 'Unauthorized access' ? 403 : 400;
         return response.error(res, err.message, status);
     }
 }
@@ -165,7 +170,8 @@ export const getProjectSettings = async (req, res) => {
         return response.success(res, { settings });
     } catch (err) {
         logger.error('getProjectSettings error:', err);
-        res.status(500).json({ error: 'Internal server error' });
+        const status = err.message === 'Unauthorized access' ? 403 : (err.message === 'Project not found' ? 404 : 500);
+        res.status(status).json({ error: status === 500 ? 'Internal server error' : err.message });
     }
 };
 
@@ -175,6 +181,7 @@ export const updateProjectSettings = async (req, res) => {
         return response.success(res, { settings }, 'Settings updated successfully');
     } catch (err) {
         logger.error('updateProjectSettings error:', err);
-        res.status(500).json({ error: 'Internal server error' });
+        const status = err.message === 'Unauthorized access' ? 403 : (err.message === 'Project not found' ? 404 : (err.message === 'Invalid settings' ? 400 : 500));
+        res.status(status).json({ error: status === 500 ? 'Internal server error' : err.message });
     }
 };

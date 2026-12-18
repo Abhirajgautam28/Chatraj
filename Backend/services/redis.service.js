@@ -43,6 +43,8 @@ if (process.env.REDIS_URL) {
         set: async (k, v, ...args) => {
             // Support: set(key, value) and set(key, value, 'EX', seconds) and set(key, value, 'PX', ms)
             let ttl = null;
+            let keepTtl = false;
+            if (args && args.length >= 1 && String(args[0]).toUpperCase() === 'KEEPTTL') keepTtl = true;
             if (args && args.length >= 2) {
                 const flag = String(args[0]).toUpperCase();
                 const val = args[1];
@@ -50,6 +52,13 @@ if (process.env.REDIS_URL) {
                 else if (flag === 'PX') ttl = Number(val);
             }
 
+            if (keepTtl) {
+                const prev = store.get(k);
+                if (prev && prev.expiresAt) {
+                    const remaining = prev.expiresAt - Date.now();
+                    if (remaining > 0) ttl = remaining;
+                }
+            }
             const expiresAt = ttl ? Date.now() + ttl : null;
             store.set(k, { value: v, expiresAt });
             clearTimerForKey(k);

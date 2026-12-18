@@ -43,6 +43,8 @@ const getAllBlogsRateLimiter = rateLimit({
 });
 
 router.post('/', createBlogRateLimiter, authUser, createBlog);
+// Documented alias (docs/API.md)
+router.post('/create', createBlogRateLimiter, authUser, createBlog);
 router.get('/', getAllBlogsRateLimiter, getAllBlogs);
 router.get('/:id', getBlogRateLimiter, getBlogById);
 router.post('/like/:id', likeRateLimiter, authUser, likeBlog);

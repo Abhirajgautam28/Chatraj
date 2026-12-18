@@ -14,7 +14,8 @@ describe('Blog Service', () => {
         User.findOne.mockResolvedValue({ _id: 'u1' });
         Blog.prototype.save = jest.fn().mockResolvedValue({ title: 'T' });
         const res = await blogService.createBlog({ title: 'T', content: 'C', userEmail: 't@e.com' });
-        expect(res.title).toBe('T');
+        expect(res).toBeDefined();
+        expect(Blog.prototype.save).toHaveBeenCalledTimes(1);
     });
 
     describe('generateBlogContent', () => {

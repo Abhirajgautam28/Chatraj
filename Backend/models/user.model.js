@@ -35,16 +35,17 @@ const userSchema = new mongoose.Schema({
         select: false,
         required: true
     },
-    resetPasswordOtp: {
-        type: String,
-        select: false
-    },
     otp: {
         type: String,
         select: false
     },
     resetPasswordOtp: {
         type: String,
+        select: false
+    },
+    // Expiry for resetPasswordOtp (a missing value is treated as expired)
+    otpExpiresAt: {
+        type: Date,
         select: false
     },
     isVerified: {

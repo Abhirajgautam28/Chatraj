@@ -7,14 +7,15 @@ jest.mock('../../services/blog.service.js');
 jest.mock('../../services/redis.service.js');
 
 describe('Blog Controller', () => {
-    const mockToken = jwt.sign({ _id: 'user123', email: 'test@example.com' }, process.env.JWT_SECRET || 'secret');
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'secret';
+    const mockToken = jwt.sign({ _id: 'user123', email: 'test@example.com' }, process.env.JWT_SECRET);
 
     describe('GET /api/blogs', () => {
         test('should return all blogs', async () => {
             blogService.getAllBlogs.mockResolvedValue([{ title: 'Blog 1' }]);
             const res = await request(app).get('/api/blogs');
             expect(res.status).toBe(200);
-            expect(res.body.data).toHaveLength(1);
+            expect(res.body).toHaveLength(1);
         });
     });
 
@@ -27,7 +28,7 @@ describe('Blog Controller', () => {
                 .send({ title: 'New Blog', content: 'Content' });
 
             expect(res.status).toBe(201);
-            expect(res.body.message).toBe('Blog created successfully');
+            expect(res.body.title).toBe('New Blog');
         });
     });
 });

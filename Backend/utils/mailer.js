@@ -190,6 +190,12 @@ async function sendWebhookNotification(webhookUrl, payload) {
 }
 
 export async function sendMailWithRetry(mailOptions, opts = {}) {
+  // Dev/CI helper: EMAIL_TRANSPORT=log prints the message instead of sending it.
+  // Refused in production so OTP codes can never end up in production logs.
+  if (process.env.EMAIL_TRANSPORT === 'log' && process.env.NODE_ENV !== 'production') {
+    logger.info('[email:log]', JSON.stringify({ to: mailOptions.to, subject: mailOptions.subject, text: mailOptions.text }));
+    return { provider: 'log', to: mailOptions.to };
+  }
   const retries = Math.max(1, (typeof opts.retries === 'number' ? opts.retries : DEFAULT_RETRIES));
   const backoff = typeof opts.backoff === 'number' ? opts.backoff : DEFAULT_BACKOFF_MS;
 
