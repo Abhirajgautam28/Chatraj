@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import response from '../utils/response.js';
 import userModel from '../models/user.model.js';
 import * as userService from '../services/user.service.js';
@@ -205,6 +207,12 @@ async function sendOtpEmail(email, otp) {
         logger.info('Skipping email send in test environment');
         return;
     }
+    await sendMailWithRetry({
+        from: process.env.SMTP_FROM || 'ChatRaj <no-reply@chatraj.com>',
+        to: email,
+        subject: 'Your ChatRaj OTP Verification',
+        text: `Welcome to ChatRaj!\n\nYour OTP is: ${otp}\n\nThis code expires in 15 minutes. If you did not request it, ignore this email.`,
+    });
 }
 
 // OTP verification for both registration (userId) and password reset (email)
@@ -239,8 +247,7 @@ export const verifyOtpController = async (req, res) => {
                 await user.save();
 
                 // Issue a purpose-bound JWT for password reset
-                const jwtToken = await import('jsonwebtoken');
-                const resetToken = jwtToken.sign(
+                const resetToken = jwt.sign(
                     { email: user.email, purpose: 'password-reset' },
                     process.env.JWT_SECRET,
                     { expiresIn: '15m' }
