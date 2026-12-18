@@ -144,9 +144,11 @@ export const getCountsByCategory = async (userEmail) => {
 /** Public showcase: only non-sensitive fields (no ids, members or file contents). */
 export const getShowcase = async () => {
     return await projectModel.aggregate([
-        { $project: { _id: 0, name: 1, category: 1, memberCount: { $size: { $ifNull: ['$users', []] } } } },
+        { $unwind: '$users' },
+        { $group: { _id: '$_id', name: { $first: '$name' }, category: { $first: '$category' }, memberCount: { $sum: 1 } } },
         { $sort: { memberCount: -1, name: 1 } },
         { $limit: 10 },
+        { $project: { _id: 0, name: 1, category: 1, memberCount: 1 } },
     ]);
 };
 

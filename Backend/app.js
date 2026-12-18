@@ -16,6 +16,7 @@ import helmet from 'helmet';
 import mongoSanitize from 'express-mongo-sanitize';
 import { dynamicCors } from './utils/cors.js';
 import { errorHandler } from './middleware/error.middleware.js';
+import { validateFileTree } from './utils/fileTree.js';
 import { logger } from './utils/logger.js';
 import { logSanitizeError } from './utils/sanitizer.js';
 import {
@@ -75,6 +76,19 @@ app.use(cookieParser());
 // avoids reassigning the parent `req` properties.
 // The middleware centralizes error logging and supports a fail-fast mode
 // controlled by `SANITIZE_FAIL_FAST=true` (defaults to non-failing/lenient).
+// Reject an invalid file tree outright *before* sanitisation: sanitising would otherwise silently
+// strip offending keys and the project could end up saved with a partial or empty tree.
+app.use((req, res, next) => {
+  if (req.method === 'PUT' && req.path === '/api/projects/update-file-tree' && req.body && req.body.fileTree !== undefined) {
+    try {
+      validateFileTree(req.body.fileTree);
+    } catch (e) {
+      return res.status(400).json({ success: false, message: 'Invalid fileTree', error: 'Invalid fileTree' });
+    }
+  }
+  next();
+});
+
 app.use((req, res, next) => {
   const scopes = ['query', 'body', 'params'];
   const failFast = process.env.SANITIZE_FAIL_FAST === 'true';

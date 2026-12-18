@@ -18,7 +18,7 @@ const leaderboardLimiter = rateLimit({
 // endpoints to preserve stricter throttling there.
 const registrationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 12,
+  max: parseInt(process.env.REGISTRATION_RATE_LIMIT_MAX || '12', 10),
   standardHeaders: true,
   legacyHeaders: false,
 });
