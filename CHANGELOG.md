@@ -6,6 +6,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Latest Features
 
+### Unreleased — production hardening
+**Fixes**
+- Registration now works end to end: OTP emails are sent, the UI verifies by email, OTPs expire (reset OTP 10 min), failed attempts lock an account for 15 minutes, and password-reset tokens are single-use and cannot act as sessions.
+- Files with dots in their names (`app.js`, `package.json`) are now persisted; previously they were silently dropped and projects saved as empty.
+- Socket.IO: only project members can join a room; message senders are taken from the verified token (no spoofing, including the AI sender); receipts/reactions are scoped to the project; AI-generated files are merged and saved by the server.
+- Frontend/backend response-shape mismatches fixed (AI replies, project load, collaborator list, leaderboard); the editor autosaves; opening a project no longer wipes the file tree or overwrites server settings.
+- Rate limiter split per action and keyed by IP + account; successful logins are no longer counted.
+- Public endpoints no longer leak data: the leaderboard returns names and counts only, the showcase returns name/category/member count.
+- Blog detail page renders content, likes and comments; blog cards show readable previews and real author names; `GET /api/blogs/:id` no longer returns 500.
+- Gemini model is configurable (`GEMINI_MODEL`), the user's stored key is used server-side and never sent to the browser.
+- Typing animation no longer duplicates characters.
+**Tooling**
+- Working CI (`ci.yml`), self-contained Playwright gate, live end-to-end script, 130+ backend and 55 frontend tests, valid workflow YAML, working automation agent.
+- Removed 17 unused frontend dependencies and stray artifacts; added `.env.example` files; fixed `compose.yaml`.
+**Security**
+- Credentials that were committed as examples in `Backend/config/required-keys.js` were replaced with placeholders. They remain in git history: **rotate the MongoDB password and JWT secret.**
+
 ### 2025-11-20
 **Features & UI Enhancements**
 - Added a minimal Three.js 3D particle effect to the homepage for enhanced user experience.

@@ -221,11 +221,12 @@ Organize projects with 15+ predefined categories, grid/list views, search functi
    PORT=8080
    MONGODB_URI=your_mongodb_atlas_connection_string
    JWT_SECRET=your_jwt_secret
-   REDIS_HOST=your_redis_host
-   REDIS_PORT=your_redis_port
-   REDIS_PASSWORD=your_redis_password
+   REDIS_URL=redis://:your_password@your_redis_host:6379   # e.g. rediss://... for TLS providers
    GOOGLE_AI_KEY=your_google_ai_key
    ```
+   See `Backend/.env.example` (and `frontend/.env.example`) for every supported variable. Without `REDIS_URL` an in-memory
+   fallback is used: fine for local development, but token revocation, pending registrations and OTP attempt limits are then
+   lost on restart and not shared between instances, so always set it in production.
 
 2. **Frontend Environment Variables**
 
