@@ -64,8 +64,8 @@ describe('getThemeClasses utility', () => {
 
     test('glassmorphism should have backdrop-blur and border-white', () => {
       const classes = getThemeClasses('glassmorphism', false);
-      expect(classes.container).toContain('backdrop-blur-xl');
-      expect(classes.container).toContain('border-white/40');
+      expect(classes.container).toContain('backdrop-blur-3xl');
+      expect(classes.container).toContain('border-white/60');
     });
 
     test('liquidglass should have gradient classes', () => {

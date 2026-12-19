@@ -22,6 +22,9 @@ export default defineConfig({
     environment: 'happy-dom',
   setupFiles: ['./register-css-mock.js', './jest.setup.js'],
     globals: true,
+    env: { VITE_RECAPTCHA_SITE_KEY: 'test-key' },
+    // Browser E2E specs are run by Playwright/Cypress, never by Vitest.
+    exclude: ['**/node_modules/**', '**/dist/**', 'playwright/**', 'e2e-tests/**', 'cypress/**'],
     coverage: {
       reporter: ['text', 'json', 'html'],
     },

@@ -1,11 +1,23 @@
-import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, test, expect } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, test, expect, beforeEach } from 'vitest';
 import DarkModeToggle from '../../components/DarkModeToggle';
 
 describe('DarkModeToggle Component', () => {
-  test('should render toggle button', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
+  });
+
+  test('renders an accessible toggle button', () => {
     render(<DarkModeToggle />);
-    expect(screen.getByRole('button')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /toggle dark mode/i })).toBeInTheDocument();
+  });
+
+  test('toggling switches the dark class on <html> and persists the choice', () => {
+    localStorage.setItem('blog_dark_mode', 'false');
+    render(<DarkModeToggle />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('blog_dark_mode')).toBe('true');
   });
 });

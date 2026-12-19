@@ -21,7 +21,7 @@ const BlogCard = ({ blog }) => {
             <div className="flex items-center justify-between px-6 pb-4">
                 <span className="font-medium text-blue-600 dark:text-blue-400 text-base cursor-pointer">Read More &rarr;</span>
                 <div className="flex items-center text-base">
-                    <i className="mr-1 ri-heart-fill text-red-500"></i> {blog.likes.length}
+                    <i className="mr-1 ri-heart-fill text-red-500"></i> {Array.isArray(blog.likes) ? blog.likes.length : 0}
                 </div>
             </div>
         </div>
@@ -37,7 +37,7 @@ BlogCard.propTypes = {
             firstName: PropTypes.string.isRequired,
             lastName: PropTypes.string.isRequired,
         }).isRequired,
-        likes: PropTypes.array.isRequired,
+        likes: PropTypes.array,
     }).isRequired,
 };
 
