@@ -148,7 +148,7 @@ Before: `/health` existed as a basic process response, but there was no separate
 Now:
 - `/health/live` and `/api/health` return process liveness with uptime and `Cache-Control: no-store`.
 - `/health/ready` and `/api/health/ready` return 200 only when MongoDB and Redis are ready; otherwise they return 503.
-- Render health checks use `/health/ready`.
+- Render health checks use `/health/live` so dependency hiccups do not trigger process restarts.
 - Docker health checks cover the backend, MongoDB, and Redis.
 - The internal HTTPS keep-alive ping uses `/health/live` and can be disabled with `KEEP_ALIVE_ENABLED=false` when Cron-job.org performs external pings.
 

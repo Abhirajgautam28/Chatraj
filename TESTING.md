@@ -40,7 +40,7 @@ For Cron-job.org:
 5. Expect HTTP `200`.
 6. Set `KEEP_ALIVE_ENABLED=false` if the backend already uses Cron-job.org, preventing unnecessary internal and external duplicate pings.
 
-Render uses `/health/ready` from `render.yaml`; Docker Compose has backend, MongoDB, and Redis health checks.
+Render uses `/health/live` from `render.yaml`; Docker Compose uses `/health/ready` for backend dependency readiness, and Docker has separate MongoDB and Redis health checks.
 
 Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (and optionally `PLAYWRIGHT_CHROMIUM_ARGS`) to use an existing Chromium binary.
 
