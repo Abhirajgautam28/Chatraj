@@ -127,6 +127,14 @@ export const initializeSocket = (server) => {
             await emitProjectHistory();
         });
 
+        socket.onAny((event, ...args) => {
+            try { logger.info('socket received event', { socketId: socket.id, event, args }); } catch (e) {}
+        });
+
+        socket.onAnyOutgoing((event, ...args) => {
+            try { logger.info('socket outgoing event', { socketId: socket.id, event, args }); } catch (e) {}
+        });
+
         logger.info('Socket connected', { socketId: socket.id, user: socket.user && (socket.user._id || socket.user.email), roomId: socket.roomId });
 
         socket.on('project-message', async data => {
