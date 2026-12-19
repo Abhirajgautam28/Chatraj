@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 const useDarkMode = (key = 'blog_dark_mode', defaultValue = false) => {
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(key);
+      const stored = window.localStorage.getItem(key);
       if (stored !== null) return JSON.parse(stored);
       return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     }
@@ -18,7 +18,7 @@ const useDarkMode = (key = 'blog_dark_mode', defaultValue = false) => {
       } else {
         document.documentElement.classList.remove('dark');
       }
-      localStorage.setItem(key, JSON.stringify(darkMode));
+      window.localStorage.setItem(key, JSON.stringify(darkMode));
     }
   }, [darkMode, key]);
 
@@ -28,7 +28,7 @@ const useDarkMode = (key = 'blog_dark_mode', defaultValue = false) => {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
       const handleChange = (e) => {
         // Only update if user hasn't set a preference
-        if (localStorage.getItem(key) === null) {
+        if (window.localStorage.getItem(key) === null) {
           setDarkMode(e.matches);
         }
       };

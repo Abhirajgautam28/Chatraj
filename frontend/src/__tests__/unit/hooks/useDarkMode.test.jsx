@@ -4,7 +4,7 @@ import useDarkMode from '../../../hooks/useDarkMode';
 
 describe('useDarkMode Hook', () => {
   beforeEach(() => {
-    localStorage.clear();
+    window.localStorage.clear();
   });
 
   it('defaults to false if no localStorage', () => {
@@ -18,6 +18,6 @@ describe('useDarkMode Hook', () => {
       result.current[1](true);
     });
     expect(result.current[0]).toBe(true);
-    expect(localStorage.getItem('test_theme')).toBe('true');
+    expect(window.localStorage.getItem('test_theme')).toBe('true');
   });
 });

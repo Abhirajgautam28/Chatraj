@@ -11,6 +11,9 @@ jest.mock('../../../models/newsletter.model.js');
 jest.mock('../../../models/blog.model.js');
 jest.mock('../../../services/redis.service.js');
 jest.mock('../../../db/db.js');
+jest.mock('../../../utils/mailer.js', () => ({
+    sendMailWithRetry: jest.fn().mockResolvedValue({ messageId: 'test-message' })
+}));
 
 describe('Integration Flows', () => {
     beforeEach(() => {

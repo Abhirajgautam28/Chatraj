@@ -5,7 +5,7 @@ import useDarkMode from '../src/hooks/useDarkMode';
 
 describe('useDarkMode Hook', () => {
   beforeEach(() => {
-    localStorage.clear();
+    window.localStorage.clear();
     document.documentElement.classList.remove('dark');
   });
 
@@ -24,6 +24,6 @@ describe('useDarkMode Hook', () => {
 
     expect(result.current[0]).toBe(true);
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem('blog_dark_mode')).toBe('true');
+    expect(window.localStorage.getItem('blog_dark_mode')).toBe('true');
   });
 });

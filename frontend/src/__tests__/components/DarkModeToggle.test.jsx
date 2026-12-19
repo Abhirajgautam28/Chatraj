@@ -4,7 +4,7 @@ import DarkModeToggle from '../../components/DarkModeToggle';
 
 describe('DarkModeToggle Component', () => {
   beforeEach(() => {
-    localStorage.clear();
+    window.localStorage.clear();
     document.documentElement.classList.remove('dark');
   });
 
@@ -14,10 +14,10 @@ describe('DarkModeToggle Component', () => {
   });
 
   test('toggling switches the dark class on <html> and persists the choice', () => {
-    localStorage.setItem('blog_dark_mode', 'false');
+    window.localStorage.setItem('blog_dark_mode', 'false');
     render(<DarkModeToggle />);
     fireEvent.click(screen.getByRole('button'));
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem('blog_dark_mode')).toBe('true');
+    expect(window.localStorage.getItem('blog_dark_mode')).toBe('true');
   });
 });
