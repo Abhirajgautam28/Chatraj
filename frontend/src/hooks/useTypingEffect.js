@@ -1,4 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+
+/**
+ * Types out the given strings one after another.
+ * Exactly one timer is pending at any time and every state change schedules the next action,
+ * so characters are never duplicated or skipped.
+ */
 export function useTypingEffect(
   textArray,
   {
@@ -10,64 +16,55 @@ export function useTypingEffect(
     reverseMode = false,
     variableSpeed,
     onSentenceComplete,
-    startOnVisible = false,
     isVisible = true,
-  }
+  } = {}
 ) {
   const [displayed, setDisplayed] = useState('');
   const [idx, setIdx] = useState(0);
   const [charPos, setCharPos] = useState(0);
   const [deleting, setDeleting] = useState(false);
-  const timeout = useRef();
 
   useEffect(() => {
-    if (!isVisible) return;
-    const current = reverseMode
-      ? [...textArray[idx]].reverse().join('')
-      : textArray[idx];
+    if (!isVisible || !Array.isArray(textArray) || textArray.length === 0) return undefined;
+    const source = textArray[idx] ?? '';
+    const current = reverseMode ? [...source].reverse().join('') : source;
+    const multiple = textArray.length > 1;
 
-    const step = () => {
-      if (deleting) {
-        if (!displayed) {
+    let delay;
+    let action;
+    if (deleting) {
+      if (displayed.length === 0) {
+        delay = Math.min(pauseDuration, 500);
+        action = () => {
           onSentenceComplete?.(textArray[idx], idx);
-          setIdx(prev => (prev + 1) % textArray.length);
+          setIdx((prev) => (prev + 1) % textArray.length);
+          setCharPos(0);
           setDeleting(false);
-          timeout.current = setTimeout(step, pauseDuration);
-        } else {
-          setDisplayed(d => d.slice(0, -1));
-          timeout.current = setTimeout(step, deletingSpeed);
-        }
-      } else if (charPos < current.length) {
-        setDisplayed(d => d + current[charPos]);
-        setCharPos(p => p + 1);
-        const speed = variableSpeed
-          ? Math.random() * (variableSpeed.max - variableSpeed.min) + variableSpeed.min
-          : typingSpeed;
-        timeout.current = setTimeout(step, speed);
-      } else if (textArray.length > 1) {
-        timeout.current = setTimeout(() => setDeleting(true), pauseDuration);
+        };
+      } else {
+        delay = deletingSpeed;
+        action = () => setDisplayed((d) => d.slice(0, -1));
       }
-    };
+    } else if (charPos < current.length) {
+      delay = charPos === 0 ? initialDelay : (variableSpeed
+        ? Math.random() * (variableSpeed.max - variableSpeed.min) + variableSpeed.min
+        : typingSpeed);
+      action = () => {
+        setDisplayed(current.slice(0, charPos + 1));
+        setCharPos(charPos + 1);
+      };
+    } else if (multiple && (loop || idx < textArray.length - 1)) {
+      delay = pauseDuration;
+      action = () => setDeleting(true);
+    } else {
+      return undefined; // finished
+    }
 
-    timeout.current = setTimeout(step, initialDelay);
-    return () => clearTimeout(timeout.current);
-  }, [
-    idx,
-    charPos,
-    deleting,
-    textArray,
-    typingSpeed,
-    deletingSpeed,
-    pauseDuration,
-    initialDelay,
-    loop,
-    reverseMode,
-    variableSpeed,
-    onSentenceComplete,
-    isVisible,
-    startOnVisible,
-    displayed
-  ]);
+    const timer = setTimeout(action, delay);
+    return () => clearTimeout(timer);
+  }, [idx, charPos, deleting, displayed, textArray, typingSpeed, deletingSpeed, pauseDuration, initialDelay, loop, reverseMode, variableSpeed, onSentenceComplete, isVisible]);
 
   return displayed;
 }
+
+export default useTypingEffect;

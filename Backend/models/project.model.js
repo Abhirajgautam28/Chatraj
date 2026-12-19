@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { decodeFileTree } from '../utils/fileTree.js';
 
 const projectSchema = new mongoose.Schema({
     name: {
@@ -28,6 +29,14 @@ const projectSchema = new mongoose.Schema({
         default: {}
     }
 })
+
+// File names are stored with '.' escaped; always hand decoded names to API consumers.
+const decodeTransform = (doc, ret) => {
+    if (ret && ret.fileTree && typeof ret.fileTree === 'object') ret.fileTree = decodeFileTree(ret.fileTree);
+    return ret;
+};
+projectSchema.set('toJSON', { transform: decodeTransform });
+projectSchema.set('toObject', { transform: decodeTransform });
 
 const Project = mongoose.model('project', projectSchema)
 

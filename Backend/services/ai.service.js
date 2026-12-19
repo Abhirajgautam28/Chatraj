@@ -1,4 +1,8 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { logger } from "../utils/logger.js";
+
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const isUsableKey = (k) => typeof k === "string" && k.trim().length > 0 && k !== "YOUR_API_KEY_HERE";
 
 /**
  * Generates a result from the AI service.
@@ -6,23 +10,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
  * @param {string} userApiKey - Optional user-provided API key.
  * @returns {Promise<string>} - The AI response text.
  */
-export const generateResult = async (prompt, userApiKey) => {
-    const apiKey = userApiKey || process.env.GOOGLE_AI_KEY;
-    if (!apiKey || apiKey === 'YOUR_API_KEY_HERE') {
-        return JSON.stringify({
-            text: 'AI is not available. Please set a valid GOOGLE_AI_KEY in your backend .env file or provide a valid user key.',
-            fileTree: null
-        });
-    }
-    try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({
-            model: "gemini-1.5-flash",
-            generationConfig: {
-                responseMimeType: "application/json",
-                temperature: 0.4,
-            },
-            systemInstruction: `You are an expert in MERN and Development. You have an experience of 10 years in the development. You always write code in modular and break the code in the possible way and follow best practices, You use understandable comments in the code, you create files as needed, you write code while maintaining the working of previous code. You always follow the best practices of the development You never miss the edge cases and always write code that is scalable and maintainable, In your code you always handle the errors and exceptions.
+const SYSTEM_INSTRUCTION = `You are an expert in MERN and Development. You have an experience of 10 years in the development. You always write code in modular and break the code in the possible way and follow best practices, You use understandable comments in the code, you create files as needed, you write code while maintaining the working of previous code. You always follow the best practices of the development You never miss the edge cases and always write code that is scalable and maintainable, In your code you always handle the errors and exceptions.
     
     Examples: 
 
@@ -104,16 +92,55 @@ export const generateResult = async (prompt, userApiKey) => {
     
  IMPORTANT : don't use file name like routes/index.js
        
-    `
-        });
-        const result = await model.generateContent(prompt);
-        return result.response.text();
-    } catch (err) {
+    `;
+
+const runModel = async (apiKey, prompt) => {
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({
+        model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+        generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.4,
+        },
+        systemInstruction: SYSTEM_INSTRUCTION,
+    });
+    const result = await model.generateContent(prompt);
+    return result.response.text();
+};
+
+/**
+ * Generates a result from the AI service.
+ * @param {string} prompt - The prompt for the AI.
+ * @param {string} userApiKey - The user's own Gemini key (looked up server-side), tried first.
+ * @returns {Promise<string>} - JSON string `{ text, fileTree }`.
+ */
+export const generateResult = async (prompt, userApiKey) => {
+    const envKey = process.env.GOOGLE_AI_KEY;
+    const keys = [];
+    if (isUsableKey(userApiKey)) keys.push(userApiKey);
+    if (isUsableKey(envKey) && envKey !== userApiKey) keys.push(envKey);
+
+    if (keys.length === 0) {
         return JSON.stringify({
-            text: 'AI error: ' + (err.message || 'Unknown error'),
+            text: 'AI is not available. Please set a valid GOOGLE_AI_KEY in your backend .env file or provide a valid user key.',
             fileTree: null
         });
     }
+
+    let lastError;
+    for (const key of keys) {
+        try {
+            return await runModel(key, prompt);
+        } catch (err) {
+            lastError = err;
+            logger.warn('AI generation failed' + (keys.length > 1 ? ' (trying next key)' : '') + ':', err && err.message ? String(err.message).replace(/key=[^&\s]+/gi, 'key=***') : err);
+        }
+    }
+    logger.error('AI generation failed for all keys');
+    return JSON.stringify({
+        text: 'The AI service is temporarily unavailable. Please check your Gemini API key or try again shortly.',
+        fileTree: null
+    });
 };
 
 export default {

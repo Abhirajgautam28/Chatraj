@@ -18,6 +18,10 @@ export const authUser = async (req, res, next) => {
         }
 
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        // Password-reset tokens are single-purpose and must never act as a login session.
+        if (decoded && decoded.purpose) {
+            return res.status(401).json({ error: 'Unauthorized User' });
+        }
         req.user = decoded;
         next();
     } catch (error) {

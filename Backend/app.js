@@ -14,6 +14,9 @@ import cors from 'cors';
 import csurf from 'csurf';
 import helmet from 'helmet';
 import mongoSanitize from 'express-mongo-sanitize';
+import { dynamicCors } from './utils/cors.js';
+import { errorHandler } from './middleware/error.middleware.js';
+import { validateFileTree } from './utils/fileTree.js';
 import { logger } from './utils/logger.js';
 import { logSanitizeError } from './utils/sanitizer.js';
 import {
@@ -21,14 +24,6 @@ import {
   createSignedCsrf,
   isSecureFromRequest
 } from './utils/security.js';
-
-const allowedOrigins = [
-  'https://chatraj-frontend.vercel.app',
-  'https://chatraj.vercel.app',
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'https://chatraj-fpo1pa3bz-abhiraj-gautams-projects.vercel.app'
-];
 
 
 const app = express();
@@ -45,20 +40,6 @@ const corsErrorLogger = (err, req, res, next) => {
   } else {
     next(err);
   }
-};
-
-// Improved CORS middleware for Vercel/Render/localhost
-const dynamicCors = (origin, callback) => {
-  // Restrict Vercel origins to only preview deployments for the specific chatraj project
-  const vercelRegex = /^https:\/\/chatraj(-[a-zA-Z0-9-]+)?-abhiraj-gautams-projects\.vercel\.app$/;
-  if (!origin) return callback(null, true);
-  if (
-    allowedOrigins.includes(origin) ||
-    vercelRegex.test(origin)
-  ) {
-    return callback(null, true);
-  }
-  return callback(new Error('Not allowed by CORS'));
 };
 
 // Apply CORS as the very first middleware
@@ -83,7 +64,7 @@ app.use(helmet({ crossOriginResourcePolicy: false }));
 
 
 app.use(morgan('dev'));
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
@@ -95,6 +76,19 @@ app.use(cookieParser());
 // avoids reassigning the parent `req` properties.
 // The middleware centralizes error logging and supports a fail-fast mode
 // controlled by `SANITIZE_FAIL_FAST=true` (defaults to non-failing/lenient).
+// Reject an invalid file tree outright *before* sanitisation: sanitising would otherwise silently
+// strip offending keys and the project could end up saved with a partial or empty tree.
+app.use((req, res, next) => {
+  if (req.method === 'PUT' && req.path === '/api/projects/update-file-tree' && req.body && req.body.fileTree !== undefined) {
+    try {
+      validateFileTree(req.body.fileTree);
+    } catch (e) {
+      return res.status(400).json({ success: false, message: 'Invalid fileTree', error: 'Invalid fileTree' });
+    }
+  }
+  next();
+});
+
 app.use((req, res, next) => {
   const scopes = ['query', 'body', 'params'];
   const failFast = process.env.SANITIZE_FAIL_FAST === 'true';
@@ -106,7 +100,10 @@ app.use((req, res, next) => {
       const obj = req[scope];
       if (obj && typeof obj === 'object') {
         try {
-          mongoSanitize.sanitize(obj);
+          // File trees legitimately contain dotted filenames (app.js); they are validated and
+          // key-encoded in the project service, and '$' keys are still stripped here.
+          const allowDots = scope === 'body' && req.path === '/api/projects/update-file-tree';
+          mongoSanitize.sanitize(obj, { allowDots });
         } catch (e) {
           logSanitizeError(e, req, scope);
           if (failFast) {
@@ -227,24 +224,6 @@ app.use('/api/newsletter', newsletterRoutes);
 app.use('/api/blogs', blogRoutes);
 app.use('/api/diagnostics', diagnosticRoutes);
 
-app.use((err, req, res, next) => {
-  logger.error(err.stack);
-  // Handle CSRF errors specially
-  if (err && (err.code === 'EBADCSRFTOKEN' || err.message === 'invalid csrf token')) {
-    logger.error('CSRF validation failed:', err.message);
-    return res.status(403).json({
-      error: 'Invalid CSRF token',
-      message: 'Forbidden'
-    });
-  }
-
-  const status = err.status || 500;
-  if (!res.headersSent) {
-    res.status(status).json({
-      error: 'Something broke!',
-      message: 'Internal Server Error'
-    });
-  }
-});
+app.use(errorHandler);
 
 export default app;

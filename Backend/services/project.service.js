@@ -1,55 +1,7 @@
 import projectModel from '../models/project.model.js';
 import userModel from '../models/user.model.js';
 import mongoose from 'mongoose';
-
-// Basic recursive validation to ensure fileTree is a plain JSON-like structure
-// and does not contain MongoDB operator-style keys (starting with '$' or containing '.').
-const validateFileTree = (value) => {
-  const validateNode = (node) => {
-    if (node === null || node === undefined) {
-      return;
-    }
-
-    const nodeType = typeof node;
-    if (nodeType === 'string' || nodeType === 'number' || nodeType === 'boolean') {
-      return;
-    }
-
-    if (Array.isArray(node)) {
-      for (const item of node) {
-        validateNode(item);
-      }
-      return;
-    }
-
-    if (nodeType === 'object') {
-      const proto = Object.getPrototypeOf(node);
-      if (proto !== Object.prototype && proto !== null) {
-        throw new Error('Invalid fileTree');
-      }
-      for (const key of Object.keys(node)) {
-        if (key.startsWith('$') || key.includes('.')) {
-          throw new Error('Invalid fileTree');
-        }
-        validateNode(node[key]);
-      }
-      return;
-    }
-
-    throw new Error('Invalid fileTree');
-  };
-
-  if (value === undefined) {
-    throw new Error('fileTree is required');
-  }
-
-  const valueType = typeof value;
-  if (value !== null && (valueType !== 'object' || Array.isArray(value))) {
-    throw new Error('Invalid fileTree');
-  }
-
-  validateNode(value);
-};
+import { validateFileTree, encodeFileTree, decodeFileTree } from '../utils/fileTree.js';
 
 export const createProject = async ({ name, userId, category, users = [] }) => {
   if (!name || !category) {
@@ -59,12 +11,16 @@ export const createProject = async ({ name, userId, category, users = [] }) => {
     throw new Error('UserId is required');
   }
 
+  const memberIds = [...new Set([...(Array.isArray(users) ? users : []), userId].map(String))];
+  if (memberIds.some((id) => !mongoose.Types.ObjectId.isValid(id))) {
+    throw new Error('Invalid user id');
+  }
+
   try {
     const project = await projectModel.create({
       name,
       category,
-      users: [...new Set([...users, userId])],
-      createdBy: userId
+      users: memberIds,
     });
     return project;
   } catch (error) {
@@ -79,7 +35,7 @@ export const getUserProjects = async (userEmail) => {
   const user = await userModel.findOne({ email: userEmail });
   if (!user) throw new Error('User not found');
 
-  return await projectModel.find({ users: { $in: [user._id] } });
+  return await projectModel.find({ users: { $in: [user._id] } }, '-fileTree');
 };
 
 export const getProjectById = async ({ projectId, userId }) => {
@@ -119,16 +75,24 @@ export const addUsersToProject = async ({ projectId, users, userId }) => {
     if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
         throw new Error("Invalid userId");
     }
+    if (users.length === 0 || users.length > 50 || users.some((u) => typeof u !== 'string' || !mongoose.Types.ObjectId.isValid(u))) {
+        throw new Error("users must be a list of valid user ids");
+    }
 
     const project = await projectModel.findOne({ _id: projectId, users: userId });
     if (!project) {
         throw new Error("Unauthorized access");
     }
 
+    const existing = await userModel.countDocuments({ _id: { $in: users } });
+    if (existing !== new Set(users).size) {
+        throw new Error("One or more users do not exist");
+    }
+
     return await projectModel.findOneAndUpdate(
         { _id: projectId },
         { $addToSet: { users: { $each: users } } },
-        { new: true }
+        { returnDocument: 'after' }
     );
 };
 
@@ -138,7 +102,8 @@ export const updateFileTree = async ({ projectId, fileTree, userId }) => {
     }
 
     validateFileTree(fileTree);
-    const safeFileTree = JSON.parse(JSON.stringify(fileTree));
+    // Escape '.' in file names so they survive MongoDB; decoded again by the model's toJSON.
+    const safeFileTree = encodeFileTree(JSON.parse(JSON.stringify(fileTree)));
 
     if (userId) {
         const project = await projectModel.findOne({ _id: projectId, users: userId });
@@ -148,7 +113,7 @@ export const updateFileTree = async ({ projectId, fileTree, userId }) => {
     return await projectModel.findOneAndUpdate(
         { _id: projectId },
         { $set: { fileTree: safeFileTree } },
-        { new: true }
+        { returnDocument: 'after' }
     );
 };
 
@@ -176,9 +141,25 @@ export const getCountsByCategory = async (userEmail) => {
     return result;
 };
 
+/** Public showcase: only non-sensitive fields (no ids, members or file contents). */
 export const getShowcase = async () => {
-    return await projectModel.find({}).sort({ users: -1 }).limit(10);
+    const counts = await projectModel.aggregate([
+        { $unwind: '$users' },
+        { $group: { _id: '$_id', memberCount: { $sum: 1 } } },
+        { $sort: { memberCount: -1 } },
+        { $limit: 10 },
+    ]);
+    if (!counts.length) return [];
+    const projects = await projectModel.find({ _id: { $in: counts.map((c) => c._id) } }, 'name category');
+    const byId = new Map(projects.map((p) => [String(p._id), p]));
+    return counts
+        .map((c) => {
+            const p = byId.get(String(c._id));
+            return p ? { name: p.name, category: p.category, memberCount: c.memberCount } : null;
+        })
+        .filter(Boolean);
 };
+
 
 export const getSettings = async (projectId, userId) => {
     const project = await projectModel.findById(projectId);
@@ -191,6 +172,9 @@ export const getSettings = async (projectId, userId) => {
 };
 
 export const updateSettings = async (projectId, userId, settings) => {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings) || JSON.stringify(settings).length > 20000) {
+        throw new Error('Invalid settings');
+    }
     const project = await projectModel.findById(projectId);
     if (!project) throw new Error('Project not found');
 
@@ -215,4 +199,23 @@ export const updateSidebarSettings = async (projectId, userId, sidebar) => {
     project.settings.sidebar = { ...project.settings.sidebar, ...sidebar };
     await project.save();
     return project.settings.sidebar;
+};
+
+/** Merge `patch` (already normalised) into the stored tree; returns the merged, decoded tree. */
+export const mergeFileTree = async ({ projectId, patch, userId }) => {
+    if (!projectId || !mongoose.Types.ObjectId.isValid(projectId)) {
+        throw new Error("Invalid projectId");
+    }
+    const project = await projectModel.findOne({ _id: projectId, users: userId }).select('fileTree');
+    if (!project) throw new Error("Unauthorized access");
+
+    const current = project.fileTree && typeof project.fileTree === 'object' ? decodeFileTree(project.fileTree) : {};
+    const merged = { ...current, ...patch };
+    validateFileTree(merged);
+    await projectModel.findOneAndUpdate(
+        { _id: projectId },
+        { $set: { fileTree: encodeFileTree(JSON.parse(JSON.stringify(merged))) } },
+        { returnDocument: 'after' }
+    );
+    return merged;
 };

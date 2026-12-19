@@ -5,7 +5,8 @@ dotenv.config();
 
 let redisClient;
 
-if (process.env.REDIS_URL) {
+// Tests always use the in-memory mock so they never depend on (or hang on) a real Redis.
+if (process.env.REDIS_URL && process.env.NODE_ENV !== 'test') {
     redisClient = new Redis(process.env.REDIS_URL);
 
     redisClient.on('connect', () => {
@@ -17,7 +18,11 @@ if (process.env.REDIS_URL) {
     });
 } else {
     // Fallback lightweight in-memory mock for development when no REDIS_URL is provided.
-    logger.warn('REDIS_URL not set — using in-memory Redis mock (development only)');
+    if (process.env.NODE_ENV === 'production') {
+        logger.error('REDIS_URL is not set in production: token revocation, pending registrations and OTP attempt limits are in-memory only and will be lost on restart / not shared between instances.');
+    } else if (process.env.NODE_ENV !== 'test') {
+        logger.warn('REDIS_URL not set — using in-memory Redis mock (development only)');
+    }
     const store = new Map();
     const timers = new Map();
 
@@ -43,6 +48,8 @@ if (process.env.REDIS_URL) {
         set: async (k, v, ...args) => {
             // Support: set(key, value) and set(key, value, 'EX', seconds) and set(key, value, 'PX', ms)
             let ttl = null;
+            let keepTtl = false;
+            if (args && args.length >= 1 && String(args[0]).toUpperCase() === 'KEEPTTL') keepTtl = true;
             if (args && args.length >= 2) {
                 const flag = String(args[0]).toUpperCase();
                 const val = args[1];
@@ -50,6 +57,13 @@ if (process.env.REDIS_URL) {
                 else if (flag === 'PX') ttl = Number(val);
             }
 
+            if (keepTtl) {
+                const prev = store.get(k);
+                if (prev && prev.expiresAt) {
+                    const remaining = prev.expiresAt - Date.now();
+                    if (remaining > 0) ttl = remaining;
+                }
+            }
             const expiresAt = ttl ? Date.now() + ttl : null;
             store.set(k, { value: v, expiresAt });
             clearTimerForKey(k);

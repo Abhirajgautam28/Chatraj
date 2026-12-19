@@ -19,7 +19,7 @@ export const createBlog = async ({ title, content, userEmail }) => {
 };
 
 export const getAllBlogs = async () => {
-    return await Blog.find().populate('author', 'firstName lastName').sort({ createdAt: -1 });
+    return await Blog.find().populate('author', 'firstName lastName').sort({ createdAt: -1 }).limit(200);
 };
 
 export const getBlogById = async (id) => {
@@ -65,12 +65,12 @@ export const commentOnBlog = async (id, userEmail, text) => {
     return blog;
 };
 
-export const generateBlogContent = async (topic) => {
+export const generateBlogContent = async (topic, userApiKey) => {
     if (!topic || topic.trim().length === 0 || topic.trim().length > 200) {
         throw new Error('Invalid topic');
     }
     const prompt = `Write a professional blog post of about 100 words on the topic: "${topic.trim().slice(0, 200)}".`;
-    const result = await generateResult(prompt);
+    const result = userApiKey ? await generateResult(prompt, userApiKey) : await generateResult(prompt);
     // AI service might return a stringified object or raw text.
     try {
         const parsed = JSON.parse(result);

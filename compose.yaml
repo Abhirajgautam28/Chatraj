@@ -5,9 +5,12 @@ services:
       context: Backend
       dockerfile: ./Dockerfile
     env_file:
-      - .env
+      - path: Backend/.env
+        required: false
     environment:
       NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/ChatRaj
+      REDIS_URL: redis://redis:6379
     ports:
       - 8081:8080
     depends_on:
@@ -21,9 +24,11 @@ services:
     build:
       context: frontend
       dockerfile: ./Dockerfile
+      args:
+        # Baked in at build time (Vite); the browser talks to the backend through the published port.
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8081}
     environment:
       NODE_ENV: production
-      VITE_BACKEND_URL: http://backend:8080
     ports:
       - 3080:3080
     networks:

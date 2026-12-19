@@ -1,5 +1,5 @@
 // ...existing code...
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useContext, useMemo, useCallback } from 'react';
 import { BlogThemeProvider } from '../context/blogTheme.context';
 import useBlogTheme from '../context/useBlogTheme';
 import PropTypes from 'prop-types';
@@ -8,6 +8,11 @@ import { useParams } from 'react-router-dom';
 import 'remixicon/fonts/remixicon.css';
 import anime from 'animejs';
 import ThreeHero from '../components/ThreeHero';
+import BlogBlocks from '../components/BlogBlocks';
+import { parseBlogContent, authorDisplayName } from '../utils/blogUtils';
+import { UserContext } from '../context/user.context';
+import { useToast } from '../context/toast.context';
+import { apiErrorMessage } from '../utils/api';
 
 // Comment subcomponent
 function Comment({ comment }) {
@@ -46,6 +51,37 @@ const SingleBlogPageContent = () => {
     const heroRef = useRef(null);
     const contentRef = useRef(null);
     const { isBlogDarkMode, setIsBlogDarkMode } = useBlogTheme();
+    const { user } = useContext(UserContext) || {};
+    const { showToast } = useToast();
+    const [commentText, setCommentText] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const blocks = useMemo(() => parseBlogContent(blog?.content), [blog?.content]);
+    const likedByMe = !!(user && blog && Array.isArray(blog.likes) && blog.likes.some((l) => String(l) === String(user._id)));
+
+    const toggleLike = useCallback(async () => {
+        try {
+            const res = await axios.post(`/api/blogs/like/${id}`);
+            setBlog(res.data);
+        } catch (error) {
+            showToast(apiErrorMessage(error, 'Could not update like'), 'error');
+        }
+    }, [id, showToast]);
+
+    const submitComment = useCallback(async (e) => {
+        e.preventDefault();
+        const text = commentText.trim();
+        if (!text || submitting) return;
+        setSubmitting(true);
+        try {
+            const res = await axios.post(`/api/blogs/comment/${id}`, { text });
+            setBlog(res.data);
+            setCommentText('');
+        } catch (error) {
+            showToast(apiErrorMessage(error, 'Could not post comment'), 'error');
+        } finally {
+            setSubmitting(false);
+        }
+    }, [id, commentText, submitting, showToast]);
 
     useEffect(() => {
         if (heroRef.current) {
@@ -117,12 +153,44 @@ const SingleBlogPageContent = () => {
                 <ThreeHero className="absolute left-8 top-8 md:left-16 md:top-10" width={180} height={180} />
                 <div className="relative z-10 flex flex-col items-center justify-center h-full text-center">
                     <h1 className={isBlogDarkMode ? "text-4xl md:text-5xl font-bold mb-2 text-center text-blue-200" : "text-4xl md:text-5xl font-bold mb-2 text-center text-blue-700"}>{blog.title}</h1>
-                    <p className={isBlogDarkMode ? "text-lg md:text-xl text-gray-300 mb-6 text-center" : "text-lg md:text-xl text-gray-600 mb-6 text-center"}>By {blog.author?.firstName} {blog.author?.lastName}</p>
+                    <p className={isBlogDarkMode ? "text-lg md:text-xl text-gray-300 mb-6 text-center" : "text-lg md:text-xl text-gray-600 mb-6 text-center"}>By {authorDisplayName(blog.author)}{blog.createdAt ? ` · ${new Date(blog.createdAt).toLocaleDateString()}` : ''}</p>
                 </div>
             </section>
             {/* Blog Content */}
             <section className="container px-4 py-12 mx-auto">
-                {/* ...rest of the blog content... */}
+                <article ref={contentRef} className="max-w-3xl mx-auto">
+                    {blocks.length > 0 ? <BlogBlocks blocks={blocks} /> : <p className="text-gray-500">This post has no content.</p>}
+                </article>
+                <div className="max-w-3xl mx-auto mt-10 flex items-center gap-4">
+                    <button
+                        type="button"
+                        onClick={toggleLike}
+                        aria-pressed={likedByMe}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-full border transition ${likedByMe ? 'bg-pink-600 text-white border-pink-600' : 'bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-700'}`}
+                    >
+                        <i className={likedByMe ? 'ri-heart-fill' : 'ri-heart-line'} />
+                        <span>{Array.isArray(blog.likes) ? blog.likes.length : 0}</span>
+                    </button>
+                </div>
+                <div className="max-w-3xl mx-auto mt-10">
+                    <h2 className="text-2xl font-bold mb-4">Comments ({Array.isArray(blog.comments) ? blog.comments.length : 0})</h2>
+                    <form onSubmit={submitComment} className="flex flex-col gap-2 mb-6">
+                        <textarea
+                            value={commentText}
+                            onChange={(e) => setCommentText(e.target.value)}
+                            maxLength={1000}
+                            rows={3}
+                            placeholder="Write a comment..."
+                            className="w-full p-3 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <button type="submit" disabled={submitting || !commentText.trim()} className="self-end px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium">
+                            {submitting ? 'Posting...' : 'Post comment'}
+                        </button>
+                    </form>
+                    <div className="flex flex-col gap-5">
+                        {(blog.comments || []).map((c, i) => <Comment key={c._id || i} comment={c} />)}
+                    </div>
+                </div>
             </section>
         </div>
     );

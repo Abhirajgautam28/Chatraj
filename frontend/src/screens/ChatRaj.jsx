@@ -1,5 +1,4 @@
-import { useState, useRef, useEffect, useContext, useCallback, useMemo } from 'react';
-import { UserContext } from '../context/user.context';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import axios from '../config/axios';
 import { useToast } from '../context/toast.context';
@@ -9,6 +8,7 @@ import ChatRajMessage from '../components/ChatRajMessage';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { CHATRAJ_TRANSLATIONS } from '../config/translations';
 import { logger } from '../utils/logger';
+import { unwrap } from '../utils/api';
 
 const formatMessageTime = (timestamp) => {
   const date = new Date(timestamp);
@@ -22,7 +22,6 @@ const formatMessageTime = (timestamp) => {
 };
 
 const ChatRaj = () => {
-  const { user } = useContext(UserContext);
   const { showToast } = useToast();
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -172,11 +171,9 @@ const ChatRaj = () => {
     setIsThinking(true);
 
     try {
-      const res = await axios.post("/api/ai", {
-        prompt: messageToSend,
-        userApiKey: user?.googleApiKey
-      });
-      const aiResponse = res.data?.response || "I understand and I'm here to help you! 🌟";
+      // The server uses the Gemini key stored on the user's account.
+      const res = await axios.post("/api/ai", { prompt: messageToSend });
+      const aiResponse = unwrap(res)?.response || "I couldn't generate a response just now. Please try again.";
 
       const aiMessage = {
         type: 'ai',
@@ -201,7 +198,7 @@ const ChatRaj = () => {
     } finally {
       setIsThinking(false);
     }
-  }, [inputMessage, speakResponse, user?.googleApiKey, settings.accessibility.textToSpeech, showToast]);
+  }, [inputMessage, speakResponse, settings.accessibility.textToSpeech, showToast]);
 
   useEffect(() => {
     if ('webkitSpeechRecognition' in window) {

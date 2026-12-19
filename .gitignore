@@ -33,3 +33,13 @@ playwright-report/
 blob-report/
 
 e2e-tests/.env
+
+# Local/test artifacts (never commit)
+*.log
+*cookies*.txt
+test-results/
+playwright-report/
+frontend/report.json
+cypress-report.json
+/patch_*.js
+Backend/logs/

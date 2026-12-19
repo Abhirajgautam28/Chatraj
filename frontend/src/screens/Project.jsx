@@ -25,6 +25,7 @@ import { useLocalStorage } from '../hooks/useLocalStorage';
 import { useWebContainer } from '../hooks/useWebContainer';
 import { useToast } from '../context/toast.context';
 import { logger } from '../utils/logger';
+import { unwrap } from '../utils/api';
 import {
   sanitizeIframeUrl,
   normalizeFileTree,
@@ -70,6 +71,10 @@ const Project = () => {
   const [typingUsers, setTypingUsers] = useState(new Set());
   const [isTyping, setIsTyping] = useState(false);
   const typingTimeoutRef = useRef(null);
+  // Autosave of manual code edits (AI-generated files are persisted by the server).
+  const dirtyRef = useRef(false);
+  const fileTreeRef = useRef(null);
+  const saveTimerRef = useRef(null);
   const defaultSettings = React.useMemo(() => ({
     display: {
       darkMode: isDarkMode,
@@ -101,6 +106,9 @@ const Project = () => {
   // Language translation hook for this page (must be after settings is defined)
   const language = settings.accessibility?.language || 'en-US';
   const t = useProjectTranslation(language);
+  const settingsLoadedRef = useRef(false);
+  const lastSyncedSettingsRef = useRef(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState('display');
   const [messageEmojiPickers, setMessageEmojiPickers] = useState({});
@@ -179,10 +187,17 @@ const Project = () => {
         projectId: projectId,
         users: Array.from(selectedUserId)
       })
-      .then((res) => {
-        if (res.data.project) {
-          setProject(res.data.project);
-        }
+      .then(() => {
+        // The add-user response is not populated; reload the project so member names resolve.
+        return axios.get(`/api/projects/get-project/${projectId}`)
+          .then((res) => {
+            const refreshed = unwrap(res)?.project;
+            if (refreshed) setProject((prev) => ({ ...prev, ...refreshed, fileTree: undefined, users: refreshed.users }));
+          })
+          .catch(() => { });
+      })
+      .then(() => {
+        setSelectedUserId(new Set());
         setIsModalOpen(false);
       })
       .catch((err) => {
@@ -195,9 +210,7 @@ const Project = () => {
     if (!message.trim()) return;
     const payload = {
       message,
-      sender: user,
-      parentMessageId: replyingTo ? replyingTo._id : null,
-      googleApiKey: user.googleApiKey // send user's Gemini key
+      parentMessageId: replyingTo ? replyingTo._id : null
     };
     emit("project-message", payload);
     setMessage("");
@@ -225,9 +238,9 @@ const Project = () => {
     setAiLoading(true);
     setAiResponse("");
     try {
-      // Send user's googleApiKey for Gemini API access
-      const res = await axios.post("/api/ai", { prompt: aiInput, userApiKey: user.googleApiKey });
-      setAiResponse(res.data?.response || "No response from AI.");
+      // The server uses the Gemini key stored on the user's account.
+      const res = await axios.post("/api/ai", { prompt: aiInput });
+      setAiResponse(unwrap(res)?.response || "No response from AI.");
     } catch (err) {
       setAiResponse("Error: " + (err.response?.data?.error || err.message));
     }
@@ -250,27 +263,38 @@ const Project = () => {
       navigate('/dashboard');
       return;
     }
-    boot();
+    let cancelled = false;
     axios.get(`/api/projects/get-project/${projectId}`)
       .then((res) => {
-        const proj = res && res.data && res.data.project;
+        if (cancelled) return;
+        const proj = unwrap(res)?.project;
         if (proj) {
           setProject(proj);
-          setFileTree(proj.fileTree || {});
-        } else {
-          setFileTree({});
+          // Never replace the editor contents with an empty tree because a response was odd.
+          if (proj.fileTree && typeof proj.fileTree === 'object') setFileTree(proj.fileTree);
         }
       })
+      .catch((err) => {
+        logger.error('Failed to load project:', err);
+      });
     axios
       .get("/api/users/all")
       .then((res) => {
-        setUsers(res.data.users)
+        if (!cancelled) setUsers(unwrap(res)?.users || []);
       })
       .catch((err) => {
         showToast('Failed to fetch users', 'error');
         logger.error(err);
       });
-  }, [boot, projectId, navigate, showToast])
+    return () => { cancelled = true; };
+    // showToast/navigate are stable; re-running this effect would refetch and clobber local edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId])
+
+  // Boot the WebContainer once (independent of project loading).
+  useEffect(() => {
+    boot();
+  }, [boot])
 
   useEffect(() => {
     if (messageBox.current)
@@ -283,15 +307,7 @@ const Project = () => {
       if (data.sender && data.sender._id === "Chatraj") {
         try {
           const aiResponse = JSON.parse(data.message);
-          if (aiResponse.fileTree) {
-            const normalizedTree = normalizeFileTree(aiResponse.fileTree);
-            setFileTree(normalizedTree);
-            // Optionally, update the backend as well:
-            axios.put('/api/projects/update-file-tree', {
-              projectId,
-              fileTree: normalizedTree
-            });
-          }
+          // Generated files are saved by the server, which then emits `file-tree-updated`.
           // Only show the AI's text in chat if it is not a duplicate
           setMessages((prev) => {
             // Prevent duplicate messages with the same _id and sender
@@ -325,6 +341,40 @@ const Project = () => {
     on("project-message", handleIncomingMessage);
     return () => off("project-message", handleIncomingMessage);
   }, [on, off, projectId]);
+
+  useEffect(() => {
+    const handleTreeUpdated = (data) => {
+      if (data && data.fileTree && typeof data.fileTree === 'object') {
+        dirtyRef.current = false;
+        setFileTree(normalizeFileTree(data.fileTree));
+      }
+    };
+    on('file-tree-updated', handleTreeUpdated);
+    return () => off('file-tree-updated', handleTreeUpdated);
+  }, [on, off]);
+
+  // Debounced autosave of manual edits.
+  useEffect(() => { fileTreeRef.current = fileTree; }, [fileTree]);
+  useEffect(() => {
+    if (!dirtyRef.current || !projectId) return undefined;
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      dirtyRef.current = false;
+      axios.put('/api/projects/update-file-tree', { projectId, fileTree })
+        .catch((err) => {
+          dirtyRef.current = true;
+          logger.error('Autosave failed:', err);
+        });
+    }, 1200);
+    return () => clearTimeout(saveTimerRef.current);
+  }, [fileTree, projectId]);
+  // Flush pending edits when leaving the project.
+  useEffect(() => () => {
+    if (dirtyRef.current && projectId && fileTreeRef.current) {
+      dirtyRef.current = false;
+      axios.put('/api/projects/update-file-tree', { projectId, fileTree: fileTreeRef.current }).catch(() => { });
+    }
+  }, [projectId]);
 
   useEffect(() => {
     const handleUserTyping = (data) => {
@@ -467,24 +517,37 @@ const Project = () => {
     if (projectId) {
       axios.get(`/api/projects/settings/${projectId}`)
         .then(res => {
-          if (res.data && res.data.settings) {
-            setSettings(prev => ({ ...prev, ...res.data.settings }));
-            if (res.data.settings.display?.darkMode !== undefined) {
-              setIsDarkMode(res.data.settings.display.darkMode);
+          const serverSettings = unwrap(res)?.settings;
+          if (serverSettings && Object.keys(serverSettings).length > 0) {
+            setSettings(prev => {
+              const merged = { ...prev, ...serverSettings };
+              lastSyncedSettingsRef.current = JSON.stringify(merged);
+              return merged;
+            });
+            if (serverSettings.display?.darkMode !== undefined) {
+              setIsDarkMode(serverSettings.display.darkMode);
             }
           }
         })
-        .catch(() => { });
+        .catch(() => { })
+        .finally(() => { settingsLoadedRef.current = true; setSettingsLoaded(true); });
     }
-  }, [projectId, project, setIsDarkMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
 
-  // Save settings to backend whenever they change
+  // Save settings to the backend only after the server copy has been loaded (so local defaults
+  // never overwrite it) and only when something actually changed.
   useEffect(() => {
-    if (projectId) {
+    if (!projectId || !settingsLoaded) return undefined;
+    const snapshot = JSON.stringify(settings);
+    if (snapshot === lastSyncedSettingsRef.current) return undefined;
+    const timer = setTimeout(() => {
       axios.put(`/api/projects/settings/${projectId}`, { settings })
+        .then(() => { lastSyncedSettingsRef.current = snapshot; })
         .catch(() => { });
-    }
-  }, [settings, projectId]);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [settings, projectId, settingsLoaded]);
 
   useEffect(() => {
     setIsDarkMode(settings.display.darkMode);
@@ -506,8 +569,9 @@ const Project = () => {
       axios.put(`/api/projects/sidebar-settings/${projectId}`,
         { sidebar: updated.sidebar })
         .then(res => {
-          if (res.data && res.data.sidebar) {
-            setSettings({ ...updated, sidebar: res.data.sidebar });
+          const sidebar = unwrap(res)?.sidebar;
+          if (sidebar) {
+            setSettings({ ...updated, sidebar });
           }
         })
         .catch(err => {
@@ -544,7 +608,7 @@ const Project = () => {
               <i className="ri-user-add-fill" style={{ color: isDarkMode ? '#fff' : '#1f2937' }}></i>
               <span style={{ color: isDarkMode ? '#fff' : '#1f2937' }}>{t('addUsers')}</span>
             </button>
-            {settings.display?.aiAssistant && (
+            {settings.display?.aiAssistant !== false && (
               <button className="p-2" title={t('aiAssistant')} onClick={() => setIsAIModalOpen(true)}>
                 <i className="ri-robot-2-line" style={{ color: isDarkMode ? '#fff' : '#1f2937' }}></i>
               </button>
@@ -595,8 +659,9 @@ const Project = () => {
           onScroll={handleScroll}
           className="flex flex-col flex-grow gap-1 p-1 pb-20 overflow-auto pt-14 message-box scrollbar-hide bg-slate-50 dark:bg-gray-800"
         >
+          {/* Groups are inserted in chronological order, so keep that order (a text sort puts
+              "Today" before "Yesterday"). */}
           {Object.keys(groupedMessages)
-            .sort((a, b) => a.localeCompare(b))
             .map((groupLabel) => (
               <div key={groupLabel}>
                 <div className="py-2 text-sm text-center text-gray-500 dark:text-gray-400">{groupLabel}</div>
@@ -815,12 +880,13 @@ const Project = () => {
           </div>
           <div className="flex flex-grow max-w-full bottom shrink" style={{ overflow: 'hidden', minHeight: 0 }}>
             <div className="flex-grow h-full code-editor-area bg-slate-50 dark:bg-gray-900 min-h-[200px] border border-blue-200 relative flex flex-col" style={{ minWidth: '0', maxWidth: '100vw', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
-              {fileTree && currentFile && fileTree[currentFile]?.file?.contents?.length > 0 ? (
+              {fileTree && currentFile && typeof fileTree[currentFile]?.file?.contents === 'string' ? (
                 <div style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
                   {vimMode ? (
                     <VimCodeEditor
-                      value={fileTree[currentFile].file.contents}
+                      value={fileTree[currentFile].file.contents ?? ''}
                       onChange={(value) => {
+                        dirtyRef.current = true;
                         setFileTree((prev) => ({
                           ...prev,
                           [currentFile]: {
@@ -845,6 +911,7 @@ const Project = () => {
                           : [javascript()]
                       }
                       onChange={(value) => {
+                        dirtyRef.current = true;
                         setFileTree((prev) => ({
                           ...prev,
                           [currentFile]: {

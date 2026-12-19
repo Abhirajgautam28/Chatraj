@@ -1,115 +1,97 @@
-import Blog from '../models/blog.model.js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import mongoose from 'mongoose';
+import * as blogService from '../services/blog.service.js';
+import { getUserGoogleApiKey } from '../services/user.service.js';
 import { logger } from '../utils/logger.js';
 
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
+const MAX_TITLE_LENGTH = 200;
+const MAX_CONTENT_LENGTH = 200000;
+const MAX_COMMENT_LENGTH = 1000;
+
+const isValidId = (id) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id);
+
+const handleError = (res, error, label) => {
+    if (error && error.message === 'Blog not found') return res.status(404).json({ error: 'Blog not found' });
+    if (error && error.message === 'User not found') return res.status(401).json({ error: 'Unauthorized User' });
+    logger.error(`${label} error:`, error);
+    return res.status(500).json({ error: 'Internal server error' });
+};
 
 export const createBlog = async (req, res) => {
     try {
-        const { title, content } = req.body;
-
-        const newBlog = new Blog({
-            title,
-            content,
-            author: req.user._id
-        });
-
-        await newBlog.save();
-        res.status(201).json(newBlog);
+        const { title, content } = req.body || {};
+        if (typeof title !== 'string' || title.trim().length === 0 || title.trim().length > MAX_TITLE_LENGTH) {
+            return res.status(400).json({ error: `Title is required (max ${MAX_TITLE_LENGTH} characters)` });
+        }
+        if (typeof content !== 'string' || content.trim().length === 0 || content.length > MAX_CONTENT_LENGTH) {
+            return res.status(400).json({ error: 'Content is required' });
+        }
+        const newBlog = await blogService.createBlog({ title: title.trim(), content, userEmail: req.user.email });
+        return res.status(201).json(newBlog);
     } catch (error) {
-        logger.error('createBlog error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        return handleError(res, error, 'createBlog');
     }
 };
 
 export const getAllBlogs = async (req, res) => {
     try {
-        const blogs = await Blog.find().populate('author', 'firstName lastName').sort({ createdAt: -1 });
-        res.status(200).json(blogs);
+        const blogs = await blogService.getAllBlogs();
+        return res.status(200).json(blogs);
     } catch (error) {
-        logger.error('getAllBlogs error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        return handleError(res, error, 'getAllBlogs');
     }
 };
 
 export const getBlogById = async (req, res) => {
     try {
         const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) return response.error(res, 'Invalid blog id', 400);
+        if (!isValidId(id)) return res.status(400).json({ error: 'Invalid blog id' });
         const blog = await blogService.getBlogById(id);
-        if (!blog) {
-            return response.error(res, 'Blog not found', 404);
-        }
-        res.status(200).json(blog);
+        if (!blog) return res.status(404).json({ error: 'Blog not found' });
+        return res.status(200).json(blog);
     } catch (error) {
-        logger.error('getBlogById error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        return handleError(res, error, 'getBlogById');
     }
 };
 
 export const likeBlog = async (req, res) => {
     try {
         const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid blog id' });
-
-        const blog = await Blog.findById(id);
-        if (!blog) return res.status(404).json({ error: 'Blog not found' });
-
-        const userId = req.user._id.toString();
-        const likedIndex = blog.likes.findIndex(id => id.toString() === userId);
-
-        if (likedIndex > -1) {
-            blog.likes.splice(likedIndex, 1);
-        } else {
-            blog.likes.push(req.user._id);
-        }
-
-        await blog.save();
-        res.status(200).json(blog);
+        if (!isValidId(id)) return res.status(400).json({ error: 'Invalid blog id' });
+        await blogService.likeBlog(id, req.user.email);
+        const blog = await blogService.getBlogById(id);
+        return res.status(200).json(blog);
     } catch (error) {
-        logger.error('likeBlog error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        return handleError(res, error, 'likeBlog');
     }
 };
 
 export const commentOnBlog = async (req, res) => {
     try {
-        const { text } = req.body;
         const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid blog id' });
-        const blog = await Blog.findById(id);
-
-        if (!blog) {
-            return res.status(404).json({ error: 'Blog not found' });
+        if (!isValidId(id)) return res.status(400).json({ error: 'Invalid blog id' });
+        const text = req.body && typeof req.body.text === 'string' ? req.body.text.trim() : '';
+        if (!text || text.length > MAX_COMMENT_LENGTH) {
+            return res.status(400).json({ error: `Comment is required (max ${MAX_COMMENT_LENGTH} characters)` });
         }
-
-        const newComment = {
-            user: req.user._id,
-            text
-        };
-
-        blog.comments.push(newComment);
-        await blog.save();
-        res.status(201).json(blog);
+        await blogService.commentOnBlog(id, req.user.email, text);
+        const blog = await blogService.getBlogById(id);
+        return res.status(201).json(blog);
     } catch (error) {
-        logger.error('commentOnBlog error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        return handleError(res, error, 'commentOnBlog');
     }
 };
 
 export const generateBlogContent = async (req, res) => {
     try {
-        const { topic } = req.body;
-        if (typeof topic !== 'string' || topic.trim().length === 0 || topic.trim().length > 200) return res.status(400).json({ error: 'Invalid topic' });
-        const model = genAI.getGenerativeModel({ model: 'gemini-pro' });
-        const prompt = `Write a professional blog post of about 100 words on the topic: "${topic.trim().slice(0,200)}".`;
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const text = response.text();
-        res.status(200).json({ content: text });
+        const topic = req.body && req.body.topic;
+        if (typeof topic !== 'string' || topic.trim().length === 0 || topic.trim().length > 200) {
+            return res.status(400).json({ error: 'Invalid topic' });
+        }
+        let userKey;
+        try { userKey = await getUserGoogleApiKey(req.user._id); } catch (e) { /* fall back to server key */ }
+        const content = await blogService.generateBlogContent(topic, userKey);
+        return res.status(200).json({ content });
     } catch (error) {
-        logger.error('generateBlogContent error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        return handleError(res, error, 'generateBlogContent');
     }
 };

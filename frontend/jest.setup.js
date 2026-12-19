@@ -40,12 +40,7 @@ import { vi } from 'vitest';
 vi.mock('@monaco-editor/react', () => ({
   default: () => React.createElement('div', { 'data-testid': 'monaco-editor-mock' }, 'Monaco Editor Mock'),
 }));
-// Polyfill import.meta.env for Vitest (Vite env variables in tests)
-if (typeof import.meta === 'undefined') {
-  globalThis.import = { meta: { env: { VITE_RECAPTCHA_SITE_KEY: 'test-key' } } };
-} else if (!import.meta.env) {
-  import.meta.env = { VITE_RECAPTCHA_SITE_KEY: 'test-key' };
-}
+// import.meta.env values for tests come from `test.env` in vitest.config.js
 import { TextEncoder, TextDecoder } from 'util';
 if (typeof globalThis.TextEncoder === 'undefined') {
   globalThis.TextEncoder = TextEncoder;

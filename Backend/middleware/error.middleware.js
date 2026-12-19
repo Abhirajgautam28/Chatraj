@@ -1,11 +1,11 @@
-import logger from '../utils/logger.js';
+import { logger } from '../utils/logger.js';
 
 /**
  * Centralized error handling middleware.
  */
 export const errorHandler = (err, req, res, next) => {
   if (process.env.NODE_ENV !== 'test') {
-    logger.error(err.stack);
+    logger.error(err && err.stack ? err.stack : err);
   }
 
   // Handle CSRF errors
@@ -37,10 +37,13 @@ export const errorHandler = (err, req, res, next) => {
     return res.status(401).json({ error: err.message });
   }
 
-  const status = err.status || 500;
+  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (res.headersSent) return next(err);
+  // Never leak internal error messages for server faults outside development.
+  const expose = status < 500 || process.env.NODE_ENV === 'development';
   res.status(status).json({
-    error: err.message || 'Something broke!',
-    message: process.env.NODE_ENV === 'development' ? err.stack : 'Internal Server Error'
+    error: expose ? (err.message || 'Something broke!') : 'Something broke!',
+    message: process.env.NODE_ENV === 'development' ? err.stack : (status < 500 ? err.message : 'Internal Server Error')
   });
 };
 

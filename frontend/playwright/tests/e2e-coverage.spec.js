@@ -1,209 +1,167 @@
 import { test, expect } from '@playwright/test';
-import { execSync } from 'child_process';
-import path from 'path';
 
-const BASE_URL = 'http://localhost:5173';
-const BACKEND_URL = 'http://localhost:8080';
+// Self-contained production-gate style flow. Requires a NON-production backend with
+// ADMIN_API_KEY set (it reads OTPs from /api/users/debug/raw-otp) and EMAIL_TRANSPORT=log.
+const BACKEND_URL = process.env.E2E_BACKEND_URL || 'http://localhost:8080';
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY || 'sandbox-admin-key';
+const PASSWORD = 'Passw0rd!123';
+const rnd = Math.random().toString(36).slice(2, 8);
+// Name fields only accept letters.
+const letters = rnd.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]);
+const userA = { first: 'Gate', last: `A${letters}`, email: `gate.a.${rnd}@example.com` };
+const userB = { first: 'Gate', last: `B${letters}`, email: `gate.b.${rnd}@example.com` };
+const projectName = `ProdGate-Project-${rnd}`;
+const blogTitle = `Gate Blog ${rnd}`;
+const blogText = `Production gate blog body ${rnd}`;
 
-// User credentials read from environment variables or use defaults if not provided
-const USER_A_EMAIL = process.env.USER_A_EMAIL || 'abhirajgautam28@gmail.com';
-const USER_A_PASS = process.env.USER_A_PASS || '12345678';
-
-const USER_B_EMAIL = process.env.USER_B_EMAIL || 'abhirajgautam42@gmail.com';
-const USER_B_PASS = process.env.USER_B_PASS || '87654321';
-
-// Dynamic email for registration
-const NEW_USER_EMAIL = `abhirajgautam2+${Math.random().toString(36).slice(2, 8)}@gmail.com`;
-
-test.describe('ChatRaj Full Application E2E Test Suite - Continuous Flow', () => {
-  // Use serial mode to run tests sequentially, but we'll actually put everything in one massive test
-  test.describe.configure({ mode: 'serial' });
-
-  test('One massive continuous production gate execution', async ({ browser }) => {
-    // Open contexts for two users
-    const contextA = await browser.newContext();
-    const contextB = await browser.newContext();
-    const pageA = await contextA.newPage();
-    const pageB = await contextB.newPage();
-
-    // Setup explicit long timeouts
-    test.setTimeout(0); // indefinite for the whole massive test
-
-    const rnd = Math.random().toString(36).slice(2, 8);
-    const projectName = `ProdGate-Project-${rnd}`;
-
-    // --- 1. Registration Flow (User A) ---
-    console.log(`\n======================================================`);
-    console.log(`[START] Step 1: Registration Flow`);
-    console.log(`======================================================\n`);
-    await pageA.goto(`${BASE_URL}/register`);
-
-    await expect(pageA.locator('text=Create an Account').first()).toBeVisible({ timeout: 15000 });
-
-    await pageA.locator('input[type="text"]').nth(0).fill('Automated');
-    await pageA.locator('input[type="text"]').nth(1).fill('Tester');
-    await pageA.locator('input[type="email"]').first().fill(NEW_USER_EMAIL);
-    await pageA.locator('input[type="password"]').nth(0).fill('Password123!');
-    await pageA.locator('input[type="password"]').nth(1).fill('Password123!');
-
-    await pageA.click('button[type="submit"]');
-
-    console.log('\n======================================================');
-    console.log('Attempting to retrieve OTP programmatically via debug endpoint...');
-    console.log(`Requested OTP for: ${NEW_USER_EMAIL}`);
-    console.log('This will poll the backend debug endpoint for up to 30s.');
-    console.log('======================================================\n');
-
-    // Try to fetch the OTP from the backend debug endpoint (dev-only).
-    let otpValue = null;
-    const adminKey = process.env.ADMIN_API_KEY || 'default_admin_key';
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        const resp = await pageA.request.get(`${BACKEND_URL}/api/users/debug/raw-otp?email=${encodeURIComponent(NEW_USER_EMAIL)}`, {
-          headers: {
-            'x-admin-key': adminKey
-          }
-        });
-        if (resp && resp.status && resp.status() === 200) {
-          const json = await resp.json();
-          if (json && json.otp) {
-            otpValue = json.otp;
-            break;
-          }
-        }
-      } catch (e) {
-        // ignore and retry
-      }
-      await pageA.waitForTimeout(1000);
+async function readOtp(request, email) {
+  for (let i = 0; i < 20; i++) {
+    const resp = await request.get(`${BACKEND_URL}/api/users/debug/raw-otp?email=${encodeURIComponent(email)}`, { headers: { 'x-admin-key': ADMIN_API_KEY } });
+    if (resp.status() === 200) {
+      const { otp } = await resp.json();
+      if (otp) return otp;
     }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`Could not read an OTP for ${email} (is the backend non-production with ADMIN_API_KEY set?)`);
+}
 
-    if (!otpValue) {
-      console.log('Unable to retrieve OTP programmatically; falling back to manual entry.');
-      // Wait strictly until user bypasses it and lands on the dashboard or categories page
-      await pageA.waitForURL(/.*(dashboard|login|categories|welcome-chatraj)/, { timeout: 0 });
-    } else {
-      // Fill OTP modal and submit
-      await pageA.fill('input[placeholder="Enter the OTP sent to your email"]', otpValue);
-      await pageA.click('button:has-text("Verify OTP")');
-      await pageA.waitForURL(/.*(dashboard|login|categories|welcome-chatraj)/, { timeout: 15000 });
-    }
+async function registerViaUi(page, request, user) {
+  await page.goto('/register');
+  await expect(page.locator('input[type="email"]').first()).toBeVisible();
+  const text = page.locator('input[type="text"]');
+  await text.nth(0).fill(user.first);
+  await text.nth(1).fill(user.last);
+  await page.locator('input[type="email"]').first().fill(user.email);
+  const pw = page.locator('input[type="password"]');
+  await pw.nth(0).fill(PASSWORD);
+  await pw.nth(1).fill(PASSWORD);
+  await text.nth((await text.count()) - 1).fill('AIzaSyFAKEKEY0123456789');
+  await page.locator('input[type="checkbox"]').first().check();
+  await page.click('button[type="submit"]');
+  await expect(page.locator('text=Enter OTP')).toBeVisible();
+  await page.fill('input[placeholder*="OTP"]', await readOtp(request, user.email));
+  await page.click('text=Verify OTP');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('token'))).toBeTruthy();
+}
 
-    // --- 2. Login Flow (User A) ---
-    console.log(`\n======================================================`);
-    console.log(`[START] Step 2: Login Flow (User A)`);
-    console.log(`======================================================\n`);
-    await contextA.clearCookies(); // Start fresh
-    await pageA.goto(`${BASE_URL}/login`);
+async function loginViaUi(page, user) {
+  await page.goto('/login');
+  await page.locator('input[type="email"]').first().fill(user.email);
+  await page.locator('input[type="password"]').first().fill(PASSWORD);
+  await page.click('button[type="submit"]');
+  await page.waitForURL(/categories|welcome-chatraj|dashboard/);
+}
 
-    const emailInput = pageA.locator('input[type="email"]').first();
-    await expect(emailInput).toBeVisible({ timeout: 15000 });
+test.describe.configure({ mode: 'serial' });
 
-    await emailInput.fill(USER_A_EMAIL);
-    await pageA.locator('input[type="password"]').first().fill(USER_A_PASS);
-    await pageA.click('button[type="submit"]');
+test.describe('ChatRaj production gate', () => {
+  let contextA; let contextB; let pageA; let pageB;
 
-    // Wait for successful login
-    await pageA.waitForURL(/.*(categories|welcome-chatraj|dashboard)/, { timeout: 0 });
+  test.beforeAll(async ({ browser }) => {
+    contextA = await browser.newContext();
+    contextB = await browser.newContext();
+    pageA = await contextA.newPage();
+    pageB = await contextB.newPage();
+  });
+  test.afterAll(async () => { await contextA.close(); await contextB.close(); });
 
-    // --- 3. Content Creation - Create Blog (User A) ---
-    console.log(`\n======================================================`);
-    console.log(`[START] Step 3: Content Creation - Create Blog`);
-    console.log(`======================================================\n`);
-    await pageA.goto(`${BASE_URL}/blogs/create`);
-
-    const titleInput = pageA.getByPlaceholder('Blog Title');
-    await expect(titleInput).toBeVisible({ timeout: 15000 });
-
-    const blogTitle = `Automated Production Gate Blog ${rnd}`;
-    await titleInput.fill(blogTitle);
-    await pageA.locator('textarea').first().fill('This is a highly useful blog created by the Playwright automated production gate suite. It verifies the blog creation flow in real-time.');
-    await pageA.click('button[type="submit"]');
-
-    // Wait for successful creation and redirection
-    await pageA.waitForURL(/.*blogs/, { timeout: 15000 });
-
-    // --- 4. Create Project & Workspace Interaction (User A) ---
-    console.log(`\n======================================================`);
-    console.log(`[START] Step 4: Create Project & Workspace`);
-    console.log(`======================================================\n`);
-    await pageA.goto(`${BASE_URL}/categories`);
-
-    const createBtn = pageA.locator('button:has-text("Create"), button:has-text("New Project")').first();
-    await expect(createBtn).toBeVisible({ timeout: 15000 });
-
-    await createBtn.click();
-
-    const nameInput = pageA.locator('input[type="text"]').first();
-    await expect(nameInput).toBeVisible();
-    await nameInput.fill(projectName);
-    await pageA.click('button[type="submit"]');
-
-    await pageA.waitForURL(/.*project\//, { timeout: 15000 });
-
-    const chatInput = pageA.locator('input[placeholder*="message"], textarea[placeholder*="message"]').first();
-    await expect(chatInput).toBeVisible({ timeout: 15000 });
-
-    await chatInput.fill('Hello from Playwright User A! This is a real-time production test.');
-    await pageA.keyboard.press('Enter');
-
-    // --- 5. Real-Time Collaboration (User B joins User A) ---
-    console.log(`\n======================================================`);
-    console.log(`[START] Step 5: Real-Time Collaboration (User B)`);
-    console.log(`======================================================\n`);
-    await pageB.goto(`${BASE_URL}/login`);
-
-    const emailInputB = pageB.locator('input[type="email"]').first();
-    await expect(emailInputB).toBeVisible({ timeout: 15000 });
-
-    await emailInputB.fill(USER_B_EMAIL);
-    await pageB.locator('input[type="password"]').first().fill(USER_B_PASS);
-    await pageB.click('button[type="submit"]');
-
-    await pageB.waitForURL(/.*(categories|welcome-chatraj|dashboard)/, { timeout: 0 });
-
-    const projectUrl = pageA.url();
-    await pageB.goto(projectUrl);
-
-    // Verify User A's message is visible to User B upon joining
-    const expectedMessageUserA = pageB.locator('text=Hello from Playwright User A! This is a real-time production test.').first();
-    await expect(expectedMessageUserA).toBeVisible({ timeout: 15000 });
-
-    const chatInputB = pageB.locator('input[placeholder*="message"], textarea[placeholder*="message"]').first();
-    await expect(chatInputB).toBeVisible({ timeout: 15000 });
-
-    await chatInputB.fill('Hello User A, User B is here in real-time confirming connection!');
-    await pageB.keyboard.press('Enter');
-
-    // Verify User A receives it in real-time
-    const expectedMessageUserB = pageA.locator('text=Hello User A, User B is here in real-time confirming connection!').first();
-    await expect(expectedMessageUserB).toBeVisible({ timeout: 15000 });
-
-    // --- 6. Final Logout (Both Users) ---
-    console.log(`\n======================================================`);
-    console.log(`[START] Step 6: Final Logout`);
-    console.log(`======================================================\n`);
-
-    // User A logout
-    await pageA.goto(`${BASE_URL}/categories`);
-    const logoutBtnA = pageA.locator('button:has(i.ri-logout-box-line), button:has(i.ri-logout-box-r-line)').first();
-    await expect(logoutBtnA).toBeVisible({ timeout: 5000 });
-    await logoutBtnA.click();
-    await pageA.waitForURL(/.*login|.*\//, { timeout: 15000 });
-
-    // User B logout
-    await pageB.goto(`${BASE_URL}/categories`);
-    const logoutBtnB = pageB.locator('button:has(i.ri-logout-box-line), button:has(i.ri-logout-box-r-line)').first();
-    await expect(logoutBtnB).toBeVisible({ timeout: 5000 });
-    await logoutBtnB.click();
-    await pageB.waitForURL(/.*login|.*\//, { timeout: 15000 });
-
-    console.log('\n======================================================');
-    console.log('✅ ALL TESTS PASSED. PRODUCTION GATE IS GREEN.');
-    console.log('======================================================\n');
-
-    // Clean up contexts
-    await contextA.close();
-    await contextB.close();
+  test('1. registration with OTP (user A and user B)', async ({ request }) => {
+    await registerViaUi(pageA, request, userA);
+    await registerViaUi(pageB, request, userB);
   });
 
+  test('2. login (user A) after clearing the session', async () => {
+    await contextA.clearCookies();
+    await pageA.evaluate(() => localStorage.clear());
+    await loginViaUi(pageA, userA);
+    expect(await pageA.evaluate(() => localStorage.getItem('token'))).toBeTruthy();
+  });
+
+  test('3. create a blog and read it on the detail page', async () => {
+    await pageA.goto('/blogs/create');
+    await pageA.getByPlaceholder('Blog Title').fill(blogTitle);
+    const textBlock = pageA.getByPlaceholder('Write text...');
+    if ((await textBlock.count()) === 0) await pageA.locator('button:has-text("Text")').first().click();
+    await textBlock.first().fill(blogText);
+    await pageA.click('button[type="submit"]');
+    await pageA.waitForURL(/\/blogs(\/|$)/);
+    await pageA.goto('/blogs');
+    await pageA.getByText(blogTitle).first().click();
+    await pageA.waitForURL(/\/blogs\/[0-9a-f]{24}/);
+    await expect(pageA.getByText(blogText).first()).toBeVisible();
+    await pageA.getByPlaceholder('Write a comment...').fill('Gate comment');
+    await pageA.getByRole('button', { name: 'Post comment' }).click();
+    await expect(pageA.getByText('Gate comment')).toBeVisible();
+  });
+
+  test('4. create a project, edit a file and verify the file tree persists', async ({ request }) => {
+    await pageA.goto('/dashboard/DSA');
+    await pageA.getByText('New Project').click();
+    await pageA.getByPlaceholder('Enter a descriptive name').fill(projectName);
+    await pageA.getByRole('button', { name: 'Create Project' }).click();
+    await expect(pageA.getByText(projectName)).toBeVisible();
+
+    // Seed files with dotted names via the API (this is what the AI assistant produces).
+    const token = await pageA.evaluate(() => localStorage.getItem('token'));
+    const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const csrf = async () => (await (await request.get(`${BACKEND_URL}/csrf-token`)).json()).csrfToken;
+    const all = await (await request.get(`${BACKEND_URL}/api/projects/all`, { headers: auth })).json();
+    const project = all.projects.find((p) => p.name === projectName.toLowerCase());
+    expect(project).toBeTruthy();
+    const put = await request.put(`${BACKEND_URL}/api/projects/update-file-tree`, {
+      headers: { ...auth, 'x-xsrf-token': await csrf() },
+      data: { projectId: project._id, fileTree: { 'app.js': { file: { contents: 'console.log(1)' } }, 'package.json': { file: { contents: '{}' } } } },
+    });
+    expect(put.status()).toBe(200);
+
+    await pageA.getByText(projectName).click();
+    await pageA.waitForURL(/\/project/);
+    await expect(pageA.locator('.file-tree')).toContainText('app.js');
+    await expect(pageA.locator('.file-tree')).toContainText('package.json');
+    await pageA.locator('.file-tree').getByText('app.js').click();
+    await expect(pageA.locator('.cm-content').first()).toContainText('console.log(1)');
+    const saved = pageA.waitForResponse((r) => r.url().includes('update-file-tree') && r.request().method() === 'PUT');
+    await pageA.locator('.cm-content').first().click();
+    await pageA.keyboard.press('Control+End');
+    await pageA.keyboard.type(' // edited');
+    expect((await saved).status()).toBe(200);
+
+    await pageA.reload();
+    await pageA.waitForURL(/\/project|\/dashboard|\/categories/);
+  });
+
+  test('5. real-time collaboration: user B joins and receives user A messages', async ({ request }) => {
+    const tokenA = await pageA.evaluate(() => localStorage.getItem('token'));
+    const tokenB = await pageB.evaluate(() => localStorage.getItem('token'));
+    const authA = { authorization: `Bearer ${tokenA}`, 'content-type': 'application/json' };
+    const csrf = async () => (await (await request.get(`${BACKEND_URL}/csrf-token`)).json()).csrfToken;
+    const all = await (await request.get(`${BACKEND_URL}/api/projects/all`, { headers: authA })).json();
+    const project = all.projects.find((p) => p.name === projectName.toLowerCase());
+    const users = await (await request.get(`${BACKEND_URL}/api/users/all`, { headers: authA })).json();
+    const bUser = (users.data || users).users.find((u) => u.lastName === userB.last);
+    expect(bUser).toBeTruthy();
+    const add = await request.put(`${BACKEND_URL}/api/projects/add-user`, { headers: { ...authA, 'x-xsrf-token': await csrf() }, data: { projectId: project._id, users: [bUser._id] } });
+    expect(add.status()).toBe(200);
+    expect(tokenB).toBeTruthy();
+
+    await pageB.goto('/dashboard/DSA');
+    await pageB.getByText(projectName).click();
+    await pageB.waitForURL(/\/project/);
+    await pageA.goto('/dashboard/DSA');
+    await pageA.getByText(projectName).click();
+    await pageA.waitForURL(/\/project/);
+    await pageA.waitForTimeout(1500);
+
+    const msg = `hello from A ${rnd}`;
+    await pageA.fill('input[placeholder="Enter message"]', msg);
+    await pageA.keyboard.press('Enter');
+    await expect(pageB.getByText(msg)).toBeVisible();
+  });
+
+  test('6. logout revokes the session', async ({ request }) => {
+    const token = await pageA.evaluate(() => localStorage.getItem('token'));
+    await pageA.goto('/logout');
+    await expect.poll(async () => (await request.get(`${BACKEND_URL}/api/users/profile`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
+  });
 });

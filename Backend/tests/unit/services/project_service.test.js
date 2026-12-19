@@ -17,7 +17,7 @@ describe('Project Service - Deepened', () => {
 
         test('should handle duplicate project names', async () => {
             projectModel.create.mockRejectedValue({ code: 11000 });
-            await expect(projectService.createProject({ name: 'p', userId: 'u', category: 'c' }))
+            await expect(projectService.createProject({ name: 'p', userId: new mongoose.Types.ObjectId().toString(), category: 'c' }))
                 .rejects.toThrow('Project name already exists');
         });
     });
