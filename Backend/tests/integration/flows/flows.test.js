@@ -25,6 +25,24 @@ describe('Integration Flows', () => {
         const res = await request(app).get('/health');
         expect(res.status).toBe(200);
         expect(res.body.status).toBe('ok');
+        expect(res.body.uptimeSeconds).toEqual(expect.any(Number));
+    });
+
+    test('GET /health/live aliases should remain public and return 200', async () => {
+        for (const path of ['/health/live', '/api/health']) {
+            const res = await request(app).get(path);
+            expect(res.status).toBe(200);
+            expect(res.body.status).toBe('ok');
+        }
+    });
+
+    test('GET /health/ready aliases should return readiness JSON', async () => {
+        redisClient.ping = jest.fn().mockResolvedValue('PONG');
+        for (const path of ['/health/ready', '/api/health/ready']) {
+            const res = await request(app).get(path);
+            expect([200, 503]).toContain(res.status);
+            expect(res.body.dependencies).toEqual(expect.objectContaining({ mongo: expect.any(String), redis: expect.any(String) }));
+        }
     });
 
     test('Newsletter subscription flow', async () => {

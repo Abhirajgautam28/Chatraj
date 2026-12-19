@@ -22,6 +22,8 @@ import crypto from 'node:crypto';
 
 const randomUUIDForCsrf = () => crypto.randomBytes(24).toString('base64url');
 import { logSanitizeError } from './utils/sanitizer.js';
+import mongoose from 'mongoose';
+import redisClient from './services/redis.service.js';
 import {
   verifySignedCsrfToken,
   createSignedCsrf,
@@ -163,11 +165,40 @@ if (process.env.NODE_ENV !== 'test') {
   });
 }
 
-app.get('/health', (req, res) => {
-    res.status(200).json({ 
-        status: 'ok',
-        timestamp: new Date().toISOString()
-    });
+const healthPayload = (overrides = {}) => ({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    ...overrides,
+});
+
+app.get(['/health', '/health/live', '/api/health'], (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(200).json(healthPayload());
+});
+
+app.get(['/health/ready', '/api/health/ready'], async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const mongoReady = mongoose.connection.readyState === 1;
+    let redisReady = true;
+
+    if (process.env.REDIS_URL || process.env.NODE_ENV === 'production') {
+        try {
+            if (typeof redisClient.ping !== 'function') redisReady = false;
+            else redisReady = (await redisClient.ping()) === 'PONG';
+        } catch (error) {
+            redisReady = false;
+        }
+    }
+
+    const ready = mongoReady && redisReady;
+    res.status(ready ? 200 : 503).json(healthPayload({
+        status: ready ? 'ok' : 'not_ready',
+        dependencies: {
+            mongo: mongoReady ? 'ready' : 'not_ready',
+            redis: redisReady ? 'ready' : 'not_ready',
+        },
+    }));
 });
 
 // Conditional CSRF middleware. For test runs we skip CSRF entirely to keep

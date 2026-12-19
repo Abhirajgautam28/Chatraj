@@ -23,6 +23,25 @@ cd frontend && npx vite --port 5173
 ADMIN_API_KEY=dev-admin-key npx playwright test        # from frontend/
 ADMIN_API_KEY=dev-admin-key node Backend/scripts/live-e2e.mjs
 ```
+## Health and keep-alive checks
+
+Use these public GET endpoints:
+
+- `/health/live` — process liveness. It should always return 200 while the Express process can respond.
+- `/health/ready` — dependency readiness. It returns 200 when MongoDB and Redis are ready, or 503 otherwise.
+- `/api/health` and `/api/health/ready` — API-prefixed aliases for platforms or proxies that prefer `/api` URLs.
+
+For Cron-job.org:
+
+1. Create a job for `https://chatraj-backend.onrender.com/health/live`.
+2. Set method to `GET`.
+3. Set schedule to every `10 minutes`.
+4. Set timeout to at least `30 seconds`.
+5. Expect HTTP `200`.
+6. Set `KEEP_ALIVE_ENABLED=false` if the backend already uses Cron-job.org, preventing unnecessary internal and external duplicate pings.
+
+Render uses `/health/live` from `render.yaml`; Docker Compose uses `/health/ready` for backend dependency readiness, and Docker has separate MongoDB and Redis health checks.
+
 Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (and optionally `PLAYWRIGHT_CHROMIUM_ARGS`) to use an existing Chromium binary.
 
 For Cypress, run `npx cypress install` once if the browser binary is missing, then `npx cypress run` from `frontend/`.
