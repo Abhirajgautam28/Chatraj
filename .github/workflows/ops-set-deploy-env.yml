@@ -6,7 +6,8 @@ on:
     branches:
       - 'ops/set-deploy-env'
 
-permissions: contents: read
+permissions:
+  contents: read
 
 jobs:
   set-deploy-env:

@@ -1,4 +1,5 @@
 import os
+import shlex
 import subprocess
 import sys
 import json
@@ -15,7 +16,9 @@ class ChatrajAgent:
     def run_command(self, command: str, cwd: Optional[str] = None, check: bool = True):
         cwd = cwd or self.repo_root
         print(f"Running: {command} (cwd={cwd})")
-        result = subprocess.run(command, shell=False, cwd=cwd)
+        # shell=False requires an argument list; accept a plain command string for convenience.
+        argv = shlex.split(command) if isinstance(command, str) else list(command)
+        result = subprocess.run(argv, shell=False, cwd=cwd)
         if check and result.returncode != 0:
             raise RuntimeError(
                 f"Command failed ({result.returncode}): {command}")
@@ -227,7 +230,11 @@ class ChatrajAgent:
 
 def main(argv=None):
     argv = argv or sys.argv[1:]
-    from .cli import build_parser
+    try:
+        from .cli import build_parser
+    except ImportError:  # executed as a plain script (python path/to/agent.py)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from cli import build_parser
 
     parser = build_parser()
     args = parser.parse_args(argv)
