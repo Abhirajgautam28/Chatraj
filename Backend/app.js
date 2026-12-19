@@ -18,6 +18,9 @@ import { dynamicCors } from './utils/cors.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { validateFileTree } from './utils/fileTree.js';
 import { logger } from './utils/logger.js';
+import crypto from 'node:crypto';
+
+const randomUUIDForCsrf = () => crypto.randomBytes(24).toString('base64url');
 import { logSanitizeError } from './utils/sanitizer.js';
 import {
   verifySignedCsrfToken,
@@ -150,7 +153,9 @@ if (process.env.NODE_ENV !== 'test') {
       // clients that cannot reliably use cookies (third-party cookie blocks,
       // strict privacy modes, etc.) can use this token as a fallback. The
       // signed token is time-limited and verified server-side.
-      const signed = createSignedCsrf();
+      const csrfSession = req.cookies['CSRF-SESSION'] || randomUUIDForCsrf();
+      res.cookie('CSRF-SESSION', csrfSession, { ...cookieOptions, httpOnly: true, sameSite: cookieOptions.sameSite });
+      const signed = createSignedCsrf(csrfSession);
       res.status(200).json({ csrfToken: token, signedCsrf: signed });
     } catch (err) {
       res.status(500).json({ error: 'Failed to generate CSRF token' });
@@ -203,7 +208,8 @@ if (process.env.NODE_ENV === 'test') {
       // persist third-party cookies in some browsers.
       try {
         const signedHeader = req.headers['x-csrf-signed'] || req.headers['x-csrf-signed-token'];
-        if (signedHeader && verifySignedCsrfToken(signedHeader)) {
+        const csrfSession = req.cookies['CSRF-SESSION'];
+        if (signedHeader && csrfSession && verifySignedCsrfToken(signedHeader, csrfSession)) {
           // Signed token valid — bypass csurf validation for this request.
           return next();
         }

@@ -147,7 +147,7 @@ const Dashboard = () => {
                   key={project._id}
                   project={project}
                   idx={idx}
-                  onClick={() => navigate(`/project`, { state: { project } })}
+                  onClick={() => navigate(`/project/${project._id}`, { state: { project } })}
                 />
               ))}
             </AnimatePresence>

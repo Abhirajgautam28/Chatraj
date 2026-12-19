@@ -8,29 +8,21 @@ import LoadingScreen from '../components/LoadingScreen';
 const UserAuth = ({ children }) => {
 
     const { user, setUser } = useContext(UserContext)
-    const [ loading, setLoading ] = useState(true)
-    const token = localStorage.getItem('token')
+    const [ loading, setLoading ] = useState(!user)
     const navigate = useNavigate()
 
     useEffect(() => {
-        // If there's no token in localStorage, the user is definitely not logged in.
-        if (!token) {
-            navigate('/login', { replace: true });
-            return;
-        }
-        if (user) {
-            setLoading(false);
-        } else {
+        // Authentication is cookie-backed by the HTTP-only session cookie.
+        if (!user) {
             axios.get('/api/users/profile').then(res => {
                 const responseData = res.data.data || res.data;
                 setUser(responseData.user);
                 setLoading(false);
             }).catch(() => {
-                localStorage.removeItem('token');
                 navigate('/login', { replace: true });
             });
         }
-    }, [user, token, navigate]);
+    }, [user, navigate, setUser]);
 
     if (loading) {
         // While loading, we can show a spinner or a blank screen.

@@ -36,16 +36,13 @@ export const likeBlog = async (id, userEmail) => {
     const user = await User.findOne({ email: userEmail });
     if (!user) throw new Error('User not found');
 
-    const likedIndex = blog.likes.indexOf(user._id);
-
-    if (likedIndex > -1) {
-        blog.likes.splice(likedIndex, 1);
+    const liked = blog.likes.some((likedUserId) => String(likedUserId) === String(user._id));
+    if (liked) {
+        await Blog.updateOne({ _id: blog._id }, { $pull: { likes: user._id } });
     } else {
-        blog.likes.push(user._id);
+        await Blog.updateOne({ _id: blog._id }, { $addToSet: { likes: user._id } });
     }
-
-    await blog.save();
-    return blog;
+    return await Blog.findById(id);
 };
 
 export const commentOnBlog = async (id, userEmail, text) => {

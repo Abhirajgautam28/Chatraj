@@ -29,6 +29,7 @@ export const getResult = async (req, res) => {
         response.success(res, { response: responseText });
     } catch (error) {
         logger.error('getResult error:', error);
+        if (error && error.status) return response.error(res, error.message, error.status);
         response.error(res, 'Internal server error');
     }
 }
@@ -53,6 +54,7 @@ export const postResult = async (req, res) => {
         response.success(res, { response: responseText });
     } catch (error) {
         logger.error('postResult error:', error);
+        if (error && error.status) return response.error(res, error.message, error.status);
         response.error(res, 'Internal server error');
     }
 }

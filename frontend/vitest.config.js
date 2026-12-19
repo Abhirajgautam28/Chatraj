@@ -19,6 +19,9 @@ export default defineConfig({
     },
   },
   test: {
+    pool: 'threads',
+    maxWorkers: 1,
+    fileParallelism: false,
     environment: 'happy-dom',
     setupFiles: ['./register-css-mock.js', './vitest.setup.js'],
     globals: true,

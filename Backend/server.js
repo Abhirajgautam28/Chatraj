@@ -5,12 +5,16 @@ import app from './app.js';
 import connect from './db/db.js';
 import { initializeSocket } from './services/socket.service.js';
 import pingService from './services/ping.service.js';
+import redisClient, { ensureRedisReady } from './services/redis.service.js';
 import { logger } from './utils/logger.js';
 
 const port = process.env.PORT || 8080;
 
 // Enforce presence of critical environment variables in production-like runs.
 const requiredEnv = ['MONGODB_URI', 'JWT_SECRET'];
+if (process.env.NODE_ENV === 'production') {
+    requiredEnv.push('REDIS_URL', 'CSRF_SIGNING_SECRET', 'DATA_ENCRYPTION_KEY', 'RECAPTCHA_SECRET_KEY');
+}
 const missing = requiredEnv.filter(k => !process.env[k]);
 if (missing.length) {
     const enforce = process.env.NODE_ENV === 'production' || process.env.ENFORCE_REQUIRED_ENV === 'true';
@@ -40,10 +44,20 @@ server.on('error', (error) => {
     process.exit(1);
 });
 
-server.listen(port, () => {
-    logger.info(`Server is running on port ${port}`);
+const startServer = async () => {
     if (process.env.NODE_ENV === 'production') {
-        const backendUrl = process.env.BACKEND_URL || `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`;
-        pingService(`${backendUrl}/health`);
+        await ensureRedisReady();
     }
+    server.listen(port, () => {
+        logger.info(`Server is running on port ${port}`);
+        if (process.env.NODE_ENV === 'production') {
+            const backendUrl = process.env.BACKEND_URL || `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`;
+            pingService(`${backendUrl}/health`);
+        }
+    });
+};
+
+startServer().catch((error) => {
+    logger.error('Startup readiness failed:', error && error.message ? error.message : error);
+    process.exit(1);
 });

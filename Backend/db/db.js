@@ -2,6 +2,24 @@ import mongoose from "mongoose";
 import dns from 'dns/promises';
 import { logger } from "../utils/logger.js";
 
+let mongoLifecycleInstalled = false;
+
+function installMongoLifecycleHandlers() {
+    if (mongoLifecycleInstalled) return;
+    mongoLifecycleInstalled = true;
+    mongoose.connection.on('error', err => {
+        logger.error('MongoDB connection error:', err);
+    });
+    mongoose.connection.on('disconnected', () => {
+        logger.info('MongoDB disconnected');
+        setTimeout(connect, 5000);
+    });
+    process.on('SIGINT', async () => {
+        await mongoose.connection.close();
+        process.exit(0);
+    });
+}
+
 function shouldAttemptSrvFallback(mongoUri, error) {
     if (!mongoUri || !mongoUri.startsWith('mongodb+srv://')) return false;
     if (!error) return false;
@@ -68,20 +86,7 @@ async function connect() {
         });
 
         logger.info(`MongoDB Connected: ${conn.connection.host}`);
-
-        mongoose.connection.on('error', err => {
-            logger.error('MongoDB connection error:', err);
-        });
-
-        mongoose.connection.on('disconnected', () => {
-            logger.info('MongoDB disconnected');
-            setTimeout(connect, 5000);
-        });
-
-        process.on('SIGINT', async () => {
-            await mongoose.connection.close();
-            process.exit(0);
-        });
+        installMongoLifecycleHandlers();
 
     } catch (error) {
         logger.error('Error connecting to MongoDB:', error && error.stack ? error.stack : (error.message || error));
@@ -126,6 +131,7 @@ async function connect() {
                     socketTimeoutMS: 45000,
                 });
                 logger.info(`MongoDB Connected (resolved): ${conn2.connection.host}`);
+                installMongoLifecycleHandlers();
                 return;
             } catch (fallbackErr) {
                 logger.error('SRV fallback failed:', fallbackErr && (fallbackErr.stack || fallbackErr.message || fallbackErr));

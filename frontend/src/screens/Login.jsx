@@ -79,7 +79,7 @@ const Login = () => {
         // Ensure we have a CSRF token available before showing recaptcha / posting
         try {
             await getCsrfToken();
-        } catch (err) {
+        } catch {
             // ignore token fetch errors; server will return 403 if required
         }
 
@@ -102,7 +102,6 @@ const Login = () => {
                 await getCsrfToken();
                 const res = await axios.post('/api/users/login', { email, password, recaptchaToken: token }, { withCredentials: true });
                 const responseData = res.data.data || res.data;
-                localStorage.setItem('token', responseData.token);
                 setUser(responseData.user);
                 const fromTryChatRaj = localStorage.getItem('fromTryChatRaj');
                 if (fromTryChatRaj === 'true') {

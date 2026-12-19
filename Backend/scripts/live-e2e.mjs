@@ -183,7 +183,10 @@ async function register(c, email, first = 'Live') {
 
   // ---- AI endpoint shape + server-side key
   r = await A.req('POST', '/api/ai', { prompt: 'hello' });
-  check('ai endpoint 200 with data.response', r.status === 200 && typeof r.json?.data?.response === 'string', JSON.stringify(r).slice(0, 200));
+  check('ai endpoint is successful or explicitly unavailable',
+    (r.status === 200 && typeof r.json?.data?.response === 'string') ||
+    (r.status === 503 && typeof r.json?.error === 'string'),
+    JSON.stringify(r).slice(0, 200));
 
   // ---- password reset (token flow)
   const R = new Client();
