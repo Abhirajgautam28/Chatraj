@@ -6,6 +6,7 @@ import { ThemeContext } from '../context/theme.context';
 import { useToast } from '../context/toast.context';
 import { getThemeClasses } from '../utils/themeClasses.js';
 import axios from '../config/axios';
+import { apiErrorMessage } from '../utils/api';
 import anime from 'animejs';
 import TermsModal from '../components/TermsModal.jsx';
 import PrivacyModal from '../components/PrivacyModal.jsx';
@@ -19,7 +20,6 @@ const Register = () => {
     const [googleApiKey, setGoogleApiKey] = useState('');
     const [showOtpModal, setShowOtpModal] = useState(false);
     const [otp, setOtp] = useState('');
-    const [userId, setUserId] = useState('');
     const [acceptTerms, setAcceptTerms] = useState(false);
     const [showTermsModal, setShowTermsModal] = useState(false);
     const [showPrivacyModal, setShowPrivacyModal] = useState(false);
@@ -137,7 +137,6 @@ const Register = () => {
     function doRegister() {
         axios.post('/api/users/register', { firstName, lastName, email, password, googleApiKey })
             .then((res) => {
-                setUserId(res.data.userId);
                 // If server returns OTP (development mode), pre-fill it and
                 // show a non-blocking notice so developers can continue.
                 if (res.data && res.data.otp) {
@@ -147,13 +146,12 @@ const Register = () => {
                 setShowRecaptcha(false);
             })
             .catch((error) => {
-                const serverMessage = error.response?.data?.message || (error.response?.data?.errors ? error.response.data.errors.map(e => e.msg).join(' ') : null);
-                if (serverMessage) {
-                    setErrorMsg(serverMessage);
-                } else if (error.response?.status === 409) {
+                if (error.response?.status === 409) {
                     setErrorMsg('Email already registered. Please login to your existing account.');
+                } else if (error.response?.status === 429) {
+                    setErrorMsg('Too many attempts. Please wait a few minutes and try again.');
                 } else {
-                    setErrorMsg('Registration failed. Please try again.');
+                    setErrorMsg(apiErrorMessage(error, 'Registration failed. Please try again.'));
                 }
                 setShowRecaptcha(false);
             });
@@ -162,7 +160,7 @@ const Register = () => {
 
     function handleOtpSubmit(e) {
         e.preventDefault();
-        axios.post('/api/users/verify-otp', { userId, otp })
+        axios.post('/api/users/verify-otp', { email: email.trim(), otp: otp.trim() })
             .then((res) => {
                 const responseData = res.data.data || res.data;
                 localStorage.setItem('token', responseData.token);
@@ -170,8 +168,12 @@ const Register = () => {
                 setShowOtpModal(false);
                 navigate('/categories', { replace: true });
             })
-            .catch(() => {
-                showToast('Invalid OTP. Please check your email and try again.', 'error');
+            .catch((error) => {
+                if (error.response?.status === 429) {
+                    showToast('Too many invalid attempts. Please register again to get a new OTP.', 'error');
+                } else {
+                    showToast('Invalid OTP. Please check your email and try again.', 'error');
+                }
             });
     }
 

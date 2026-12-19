@@ -2,7 +2,7 @@ import { useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UserContext } from '../context/user.context';
 import { useToast } from '../context/toast.context';
-import axios, { clearCsrfCache } from "../config/axios";
+import axios from "../config/axios";
 import { useNavigate, useParams } from 'react-router-dom';
 import ProjectCard from '../components/ProjectCard';
 import CreateProjectModal from '../components/CreateProjectModal';
@@ -25,6 +25,11 @@ const Dashboard = () => {
   const createProject = useCallback((e) => {
     e.preventDefault();
     if (!projectName.trim()) return;
+    if (!categoryName) {
+      showToast('Please choose a category first', 'info');
+      navigate('/categories');
+      return;
+    }
 
     axios.post('/api/projects/create', {
       name: projectName,
@@ -38,14 +43,17 @@ const Dashboard = () => {
         setProjectName('');
       })
       .catch((error) => {
-        showToast('Failed to create project', 'error');
+        if (error.response && error.response.status === 409) {
+          showToast('A project with that name already exists', 'error');
+        } else {
+          showToast('Failed to create project', 'error');
+        }
         logger.error(error);
       });
-  }, [projectName, categoryName, showToast]);
+  }, [projectName, categoryName, showToast, navigate]);
 
   const handleLogout = useCallback(() => {
-    localStorage.removeItem('token');
-    clearCsrfCache();
+    // The Logout screen revokes the token on the server first, then clears it locally.
     navigate('/logout', { replace: true });
     showToast('Logged out successfully', 'info');
   }, [navigate, showToast]);
@@ -88,16 +96,16 @@ const Dashboard = () => {
               <i className="ri-layout-grid-line text-white text-2xl"></i>
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-white">
+              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
                 {categoryName ? `${categoryName} Projects` : 'Dashboard'}
               </h1>
-              <p className="text-gray-400 text-sm">Manage your collaborative spaces</p>
+              <p className="text-gray-600 dark:text-gray-400 text-sm">Manage your collaborative spaces</p>
             </div>
           </motion.div>
 
           <motion.button
             onClick={handleLogout}
-            className="flex items-center gap-2 px-4 py-2 text-gray-300 hover:text-white transition bg-gray-800/50 hover:bg-gray-700/50 border border-gray-700 rounded-xl"
+            className="flex items-center gap-2 px-4 py-2 text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition bg-white/70 dark:bg-gray-800/50 hover:bg-white dark:hover:bg-gray-700/50 border border-gray-300 dark:border-gray-700 rounded-xl"
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
           >
@@ -118,9 +126,9 @@ const Dashboard = () => {
                 placeholder="Search projects by name..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full p-4 pl-12 bg-gray-800/40 border border-gray-700/50 rounded-2xl text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all backdrop-blur-sm"
+                className="w-full p-4 pl-12 bg-white/80 dark:bg-gray-800/40 border border-gray-300 dark:border-gray-700/50 rounded-2xl text-gray-900 dark:text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all backdrop-blur-sm"
               />
-              <i className="ri-search-2-line absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-xl"></i>
+              <i className="ri-search-2-line absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400 text-xl"></i>
             </div>
 
             <button

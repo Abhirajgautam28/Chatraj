@@ -1,6 +1,8 @@
 import socket from 'socket.io-client';
 
-const SOCKET_URL = import.meta.env.VITE_API_URL || 'https://your-render-backend-url.onrender.com';
+// Socket.IO must reach the backend directly. Prefer VITE_API_URL; in local development fall back to
+// the default backend port, otherwise to the page's own origin (same-host deployments / reverse proxy).
+const SOCKET_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8080' : (typeof window !== 'undefined' ? window.location.origin : ''))).replace(/\/$/, '');
 
 let socketInstance = null;
 const callbacks = {};

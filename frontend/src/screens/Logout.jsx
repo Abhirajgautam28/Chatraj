@@ -9,13 +9,16 @@ const Logout = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Always clear token and user, then redirect to home page
-    localStorage.removeItem('token');
-    setUser(null);
-    // Clear in-memory CSRF caches so a new session won't reuse old tokens
-    clearCsrfCache();
-    // Explicitly include credentials when calling logout endpoint
-    axios.get('/api/users/logout', { withCredentials: true }).catch(() => { });
+    // Revoke the token on the server first (needs the Authorization header), then always clear
+    // local state, regardless of whether the request succeeded.
+    axios.post('/api/users/logout', {}, { withCredentials: true })
+      .catch(() => { })
+      .finally(() => {
+        localStorage.removeItem('token');
+        setUser(null);
+        // Clear in-memory CSRF caches so a new session won't reuse old tokens
+        clearCsrfCache();
+      });
     const timer = setTimeout(() => {
       navigate('/', { replace: true });
     }, 2000);
