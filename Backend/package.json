@@ -34,7 +34,7 @@
     "express-rate-limit": "^8.7.5",
     "express-validator": "7.3.2",
     "helmet": "^9.0.0",
-    "ioredis": "6.1.0",
+    "ioredis": "6.2.0",
     "jsonwebtoken": "9.0.3",
     "mongodb": "7.10.0",
     "mongoose": "^9.13.1",
