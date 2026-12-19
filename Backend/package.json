@@ -52,7 +52,7 @@
     "@babel/preset-env": "^8.1.5",
     "babel-jest": "^30.5.1",
     "jest": "^30.5.2",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "socket.io-client": "4.8.4",
     "supertest": "^7.3.2"
   }
