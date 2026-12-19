@@ -5,7 +5,8 @@ dotenv.config();
 
 let redisClient;
 
-if (process.env.REDIS_URL) {
+// Tests always use the in-memory mock so they never depend on (or hang on) a real Redis.
+if (process.env.REDIS_URL && process.env.NODE_ENV !== 'test') {
     redisClient = new Redis(process.env.REDIS_URL);
 
     redisClient.on('connect', () => {
@@ -17,7 +18,11 @@ if (process.env.REDIS_URL) {
     });
 } else {
     // Fallback lightweight in-memory mock for development when no REDIS_URL is provided.
-    logger.warn('REDIS_URL not set — using in-memory Redis mock (development only)');
+    if (process.env.NODE_ENV === 'production') {
+        logger.error('REDIS_URL is not set in production: token revocation, pending registrations and OTP attempt limits are in-memory only and will be lost on restart / not shared between instances.');
+    } else if (process.env.NODE_ENV !== 'test') {
+        logger.warn('REDIS_URL not set — using in-memory Redis mock (development only)');
+    }
     const store = new Map();
     const timers = new Map();
 
