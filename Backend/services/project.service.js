@@ -92,7 +92,7 @@ export const addUsersToProject = async ({ projectId, users, userId }) => {
     return await projectModel.findOneAndUpdate(
         { _id: projectId },
         { $addToSet: { users: { $each: users } } },
-        { new: true }
+        { returnDocument: 'after' }
     );
 };
 
@@ -113,7 +113,7 @@ export const updateFileTree = async ({ projectId, fileTree, userId }) => {
     return await projectModel.findOneAndUpdate(
         { _id: projectId },
         { $set: { fileTree: safeFileTree } },
-        { new: true }
+        { returnDocument: 'after' }
     );
 };
 
@@ -143,14 +143,23 @@ export const getCountsByCategory = async (userEmail) => {
 
 /** Public showcase: only non-sensitive fields (no ids, members or file contents). */
 export const getShowcase = async () => {
-    return await projectModel.aggregate([
+    const counts = await projectModel.aggregate([
         { $unwind: '$users' },
-        { $group: { _id: '$_id', name: { $first: '$name' }, category: { $first: '$category' }, memberCount: { $sum: 1 } } },
-        { $sort: { memberCount: -1, name: 1 } },
+        { $group: { _id: '$_id', memberCount: { $sum: 1 } } },
+        { $sort: { memberCount: -1 } },
         { $limit: 10 },
-        { $project: { _id: 0, name: 1, category: 1, memberCount: 1 } },
     ]);
+    if (!counts.length) return [];
+    const projects = await projectModel.find({ _id: { $in: counts.map((c) => c._id) } }, 'name category');
+    const byId = new Map(projects.map((p) => [String(p._id), p]));
+    return counts
+        .map((c) => {
+            const p = byId.get(String(c._id));
+            return p ? { name: p.name, category: p.category, memberCount: c.memberCount } : null;
+        })
+        .filter(Boolean);
 };
+
 
 export const getSettings = async (projectId, userId) => {
     const project = await projectModel.findById(projectId);
@@ -206,7 +215,7 @@ export const mergeFileTree = async ({ projectId, patch, userId }) => {
     await projectModel.findOneAndUpdate(
         { _id: projectId },
         { $set: { fileTree: encodeFileTree(JSON.parse(JSON.stringify(merged))) } },
-        { new: true }
+        { returnDocument: 'after' }
     );
     return merged;
 };

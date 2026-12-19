@@ -911,6 +911,7 @@ const Project = () => {
                           : [javascript()]
                       }
                       onChange={(value) => {
+                        dirtyRef.current = true;
                         setFileTree((prev) => ({
                           ...prev,
                           [currentFile]: {

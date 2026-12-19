@@ -123,10 +123,12 @@ async function register(c, email, first = 'Live') {
   check('settings non-member 403', r.status === 403, String(r.status));
 
   // ---- public leaks
-  r = await (await fetch(`${BASE}/api/users/leaderboard`)).json();
+  const lbRes = await fetch(`${BASE}/api/users/leaderboard`); r = await lbRes.json();
   const lb = unwrap(r)?.users || [];
+  check('leaderboard 200 with entries', lbRes.status === 200 && lb.length > 0, String(lbRes.status));
   check('leaderboard has no email/ids', lb.every((u) => !('email' in u) && !('_id' in u) && 'projects' in u), JSON.stringify(lb).slice(0, 200));
-  r = await (await fetch(`${BASE}/api/projects/showcase`)).json();
+  const showRes = await fetch(`${BASE}/api/projects/showcase`); r = await showRes.json();
+  check('showcase 200 with entries', showRes.status === 200 && Array.isArray(r.projects) && r.projects.length > 0, String(showRes.status));
   check('showcase has no ids/fileTree/users', (r.projects || []).every((p) => !('_id' in p) && !('fileTree' in p) && !('users' in p) && 'memberCount' in p), JSON.stringify(r).slice(0, 200));
 
   // ---- add B as collaborator, sockets
