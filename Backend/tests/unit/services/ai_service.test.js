@@ -8,10 +8,9 @@ describe('AI Service', () => {
         process.env.GOOGLE_AI_KEY = 'test-key';
     });
 
-    test('generateResult should return a message if key is missing', async () => {
+    test('generateResult should reject with 503 if key is missing', async () => {
         process.env.GOOGLE_AI_KEY = 'YOUR_API_KEY_HERE';
-        const res = await aiService.generateResult('hi');
-        expect(res).toContain('AI is not available');
+        await expect(aiService.generateResult('hi')).rejects.toMatchObject({ status: 503 });
     });
 
     test('generateResult should call Gemini and return text', async () => {
@@ -27,13 +26,13 @@ describe('AI Service', () => {
         expect(GoogleGenerativeAI).toHaveBeenCalledWith('test-key');
     });
 
-    test('generateResult should handle errors gracefully', async () => {
+    test('generateResult should reject with 503 for provider failures', async () => {
         GoogleGenerativeAI.prototype.getGenerativeModel = jest.fn().mockImplementation(() => {
             throw new Error('API down');
         });
-        const res = await aiService.generateResult('hi');
-        // Internal error details must never reach the client.
-        expect(res).toContain('temporarily unavailable');
-        expect(res).not.toContain('API down');
+        await expect(aiService.generateResult('hi')).rejects.toMatchObject({
+            status: 503,
+            message: expect.stringContaining('temporarily unavailable'),
+        });
     });
 });

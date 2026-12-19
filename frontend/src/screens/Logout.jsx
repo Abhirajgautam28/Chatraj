@@ -1,4 +1,4 @@
-import { useEffect, useContext } from 'react';
+import { useEffect, useContext, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { UserContext } from '../context/user.context';
@@ -7,6 +7,12 @@ import axios, { clearCsrfCache } from '../config/axios';
 const Logout = () => {
   const { setUser } = useContext(UserContext);
   const navigate = useNavigate();
+  const particles = useMemo(() => Array.from({ length: 12 }, (_, i) => ({
+    x: (i * 67) % 800 - 400,
+    y: (i * 53) % 600 - 300,
+    left: `${(i * 8.3) % 100}%`,
+    top: `${(i * 11.7) % 100}%`,
+  })), []);
 
   useEffect(() => {
     // Revoke the token on the server first (needs the Authorization header), then always clear
@@ -14,7 +20,6 @@ const Logout = () => {
     axios.post('/api/users/logout', {}, { withCredentials: true })
       .catch(() => { })
       .finally(() => {
-        localStorage.removeItem('token');
         setUser(null);
         // Clear in-memory CSRF caches so a new session won't reuse old tokens
         clearCsrfCache();
@@ -29,15 +34,15 @@ const Logout = () => {
     <div className="relative flex items-center justify-center min-h-screen overflow-hidden bg-gradient-to-r from-blue-900 via-gray-900 to-blue-900">
       {/* Animated background shapes */}
       <AnimatePresence>
-        {[...Array(12)].map((_, i) => (
+        {particles.map((particle, i) => (
           <motion.div
             key={i}
             className="absolute w-8 h-8 bg-blue-500 rounded-full opacity-10 blur-2xl"
-            initial={{ scale: 0, opacity: 0, x: Math.random() * 800 - 400, y: Math.random() * 600 - 300 }}
+            initial={{ scale: 0, opacity: 0, x: particle.x, y: particle.y }}
             animate={{ scale: 1, opacity: 1, x: 0, y: 0 }}
             exit={{ scale: 0, opacity: 0 }}
             transition={{ duration: 1.2, delay: i * 0.07 }}
-            style={{ left: `${Math.random() * 100}%`, top: `${Math.random() * 100}%` }}
+            style={{ left: particle.left, top: particle.top }}
           />
         ))}
       </AnimatePresence>

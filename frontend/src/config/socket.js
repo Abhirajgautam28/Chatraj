@@ -5,7 +5,6 @@ import socket from 'socket.io-client';
 const SOCKET_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8080' : (typeof window !== 'undefined' ? window.location.origin : ''))).replace(/\/$/, '');
 
 let socketInstance = null;
-const callbacks = {};
 
 export const initializeSocket = (projectId) => {
     if (socketInstance) {
@@ -13,9 +12,7 @@ export const initializeSocket = (projectId) => {
     }
 
     socketInstance = socket(SOCKET_URL, {
-        auth: {
-            token: localStorage.getItem('token')
-        },
+        withCredentials: true,
         query: {
             projectId
         }

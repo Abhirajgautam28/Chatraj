@@ -9,6 +9,7 @@ import { logger } from '../utils/logger.js';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { secureCompare } from '../utils/security.js';
+import { encryptSecret, decryptSecret } from '../utils/encryption.js';
 
 /** Error carrying an HTTP status so controllers can map it without guessing. */
 export class HttpError extends Error {
@@ -120,7 +121,7 @@ export const registerUser = async (userData) => {
 
     const hashedPassword = await userModel.hashPassword(password);
     const otp = generateOTP(OTP_LENGTH);
-    const pending = { firstName, lastName, email: normalizedEmail, passwordHash: hashedPassword, googleApiKey, otp, createdAt: Date.now() };
+    const pending = { firstName, lastName, email: normalizedEmail, passwordHash: hashedPassword, googleApiKey: encryptSecret(googleApiKey), otp, createdAt: Date.now() };
 
     const ttl = parseInt(process.env.REGISTRATION_OTP_TTL_SECONDS || '900', 10);
     await redisClient.set(pendingKeyFor(normalizedEmail), JSON.stringify(pending), 'EX', ttl);
@@ -383,5 +384,5 @@ export const getLeaderboard = async () => {
 export const getUserGoogleApiKey = async (userId) => {
     if (!userId || !mongoose.Types.ObjectId.isValid(String(userId))) return undefined;
     const user = await userModel.findById(userId).select('+googleApiKey');
-    return user && user.googleApiKey ? user.googleApiKey : undefined;
+    return user && user.googleApiKey ? decryptSecret(user.googleApiKey) : undefined;
 };

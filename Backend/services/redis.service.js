@@ -5,6 +5,10 @@ dotenv.config();
 
 let redisClient;
 
+if (process.env.NODE_ENV === 'production' && !process.env.REDIS_URL) {
+    throw new Error('REDIS_URL must be configured in production');
+}
+
 // Tests always use the in-memory mock so they never depend on (or hang on) a real Redis.
 if (process.env.REDIS_URL && process.env.NODE_ENV !== 'test') {
     redisClient = new Redis(process.env.REDIS_URL);
@@ -144,5 +148,15 @@ if (process.env.REDIS_URL && process.env.NODE_ENV !== 'test') {
         flushdb: async () => { store.clear(); timers.forEach(t => clearTimeout(t)); timers.clear(); return 'OK'; }
     };
 }
+
+export const ensureRedisReady = async () => {
+    if (process.env.NODE_ENV === 'production') {
+        if (typeof redisClient.ping !== 'function') {
+            throw new Error('Redis client is not available in production');
+        }
+        const pong = await redisClient.ping();
+        if (pong !== 'PONG') throw new Error('Redis readiness check failed');
+    }
+};
 
 export default redisClient;

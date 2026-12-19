@@ -1,4 +1,4 @@
-import { useState, useContext, useEffect, useRef } from 'react';
+import { useState, useContext, useEffect, useRef, useMemo } from 'react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { Link, useNavigate } from 'react-router-dom';
 import { UserContext } from '../context/user.context';
@@ -37,6 +37,13 @@ const Register = () => {
     const recaptchaEnabled = import.meta.env.VITE_DISABLE_RECAPTCHA !== 'true' && !isLocalhost;
     const containerRef = useRef(null);
     const modalRef = useRef(null);
+    const backgroundShapes = useMemo(() => Array.from({ length: 10 }, (_, i) => ({
+        width: `${(i * 13) % 100 + 50}px`,
+        height: `${(i * 17) % 100 + 50}px`,
+        top: `${(i * 9) % 100}%`,
+        left: `${(i * 11) % 100}%`,
+        opacity: ((i * 3) % 20 + 10) / 100,
+    })), []);
     const lastActiveElementRef = useRef(null);
 
     useEffect(() => {
@@ -94,7 +101,7 @@ const Register = () => {
     function handleRecaptcha(token) {
         if (token) {
             // Proceed with registration after reCAPTCHA
-            doRegister();
+            doRegister(token);
         }
     }
 
@@ -107,7 +114,7 @@ const Register = () => {
         if (showRecaptcha) {
             try {
                 lastActiveElementRef.current = typeof document !== 'undefined' ? document.activeElement : null;
-            } catch (e) {
+            } catch {
                 lastActiveElementRef.current = null;
             }
             const focusTimeout = setTimeout(() => {
@@ -115,7 +122,9 @@ const Register = () => {
                     if (modalRef.current && typeof modalRef.current.focus === 'function') {
                         modalRef.current.focus();
                     }
-                } catch (e) {}
+                } catch {
+                    // The modal still closes even if the focus operation is unavailable.
+                }
             }, 50);
 
             return () => {
@@ -127,15 +136,17 @@ const Register = () => {
         if (!showRecaptcha && lastActiveElementRef.current && typeof lastActiveElementRef.current.focus === 'function') {
             try {
                 lastActiveElementRef.current.focus();
-            } catch (e) {}
+            } catch {
+                // Restore is best-effort if the previously focused node is gone.
+            }
             lastActiveElementRef.current = null;
         }
     }, [showRecaptcha]);
 
     // Extracted registration logic so we can call it directly when
     // reCAPTCHA is intentionally disabled (local dev).
-    function doRegister() {
-        axios.post('/api/users/register', { firstName, lastName, email, password, googleApiKey })
+    function doRegister(recaptchaToken) {
+        axios.post('/api/users/register', { firstName, lastName, email, password, googleApiKey, recaptchaToken })
             .then((res) => {
                 // If server returns OTP (development mode), pre-fill it and
                 // show a non-blocking notice so developers can continue.
@@ -163,7 +174,6 @@ const Register = () => {
         axios.post('/api/users/verify-otp', { email: email.trim(), otp: otp.trim() })
             .then((res) => {
                 const responseData = res.data.data || res.data;
-                localStorage.setItem('token', responseData.token);
                 setUser(responseData.user);
                 setShowOtpModal(false);
                 navigate('/categories', { replace: true });
@@ -203,17 +213,11 @@ const Register = () => {
                 </div>
             )}
             <div className="absolute inset-0 z-0">
-                {[...Array(10)].map((_, i) => (
+                {backgroundShapes.map((shape, i) => (
                     <div
                         key={i}
                         className="background-shape absolute bg-blue-500 rounded-full"
-                        style={{
-                            width: `${Math.random() * 100 + 50}px`,
-                            height: `${Math.random() * 100 + 50}px`,
-                            top: `${Math.random() * 100}%`,
-                            left: `${Math.random() * 100}%`,
-                            opacity: Math.random() * 0.2 + 0.1,
-                        }}
+                        style={shape}
                     />
                 ))}
             </div>

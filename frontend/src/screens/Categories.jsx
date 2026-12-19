@@ -53,7 +53,6 @@ const Categories = () => {
   }, []);
 
   const handleLogout = useCallback(() => {
-    localStorage.removeItem('token');
     clearCsrfCache();
     navigate('/logout', { replace: true });
   }, [navigate]);

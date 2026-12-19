@@ -12,6 +12,7 @@ const isValidId = (id) => typeof id === 'string' && mongoose.Types.ObjectId.isVa
 const handleError = (res, error, label) => {
     if (error && error.message === 'Blog not found') return res.status(404).json({ error: 'Blog not found' });
     if (error && error.message === 'User not found') return res.status(401).json({ error: 'Unauthorized User' });
+    if (error && error.status) return res.status(error.status).json({ error: error.message });
     logger.error(`${label} error:`, error);
     return res.status(500).json({ error: 'Internal server error' });
 };
