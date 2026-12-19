@@ -1,8 +1,11 @@
 FROM node:lts-alpine as build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --silent
+ENV CYPRESS_INSTALL_BINARY=0
+RUN npm ci --silent
 COPY . .
+ARG VITE_API_URL
+ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
 FROM node:lts-alpine as prod

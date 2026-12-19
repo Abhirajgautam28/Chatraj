@@ -1,5 +1,5 @@
 ## Ops PR workflow: run set-deploy-env from an ops branch via `pull_request_target`
-name: Ops: Set deploy env via PR
+name: "Ops: Set deploy env via PR"
 
 on:
   pull_request_target:

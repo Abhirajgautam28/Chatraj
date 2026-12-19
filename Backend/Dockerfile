@@ -4,7 +4,7 @@ ENV NODE_ENV=production
 WORKDIR /usr/src/app
 
 COPY package*.json ./
-RUN npm install --production --silent
+RUN npm ci --omit=dev --silent
 
 COPY . .
 

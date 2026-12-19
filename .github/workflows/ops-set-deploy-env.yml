@@ -1,5 +1,5 @@
 ## Ops workflow: set deployment env vars on push to `ops/set-deploy-env`
-name: Ops: Set deploy environment variables
+name: "Ops: Set deploy environment variables"
 
 on:
   push:
