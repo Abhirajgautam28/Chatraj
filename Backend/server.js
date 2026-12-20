@@ -50,9 +50,10 @@ const startServer = async () => {
     }
     server.listen(port, () => {
         logger.info(`Server is running on port ${port}`);
-        if (process.env.NODE_ENV === 'production') {
-            const backendUrl = process.env.BACKEND_URL || `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`;
-            pingService(`${backendUrl}/health`);
+        if (process.env.NODE_ENV === 'production' && process.env.KEEP_ALIVE_ENABLED !== 'false') {
+            const backendUrl = process.env.BACKEND_URL
+                || (process.env.RENDER_EXTERNAL_HOSTNAME ? `https://${process.env.RENDER_EXTERNAL_HOSTNAME}` : null);
+            if (backendUrl) pingService(`${backendUrl.replace(/\/$/, '')}/health/live`);
         }
     });
 };

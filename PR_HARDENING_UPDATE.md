@@ -141,6 +141,19 @@ Now:
 - Touched auth, Axios, Socket, route, project, login, logout, and register files pass ESLint.
 - The stale `patchedMessages` receipt reference was removed.
 
+## Health and keep-alive changes
+
+Before: `/health` existed as a basic process response, but there was no separate liveness/readiness contract or API-prefixed cron alias.
+
+Now:
+- `/health/live` and `/api/health` return process liveness with uptime and `Cache-Control: no-store`.
+- `/health/ready` and `/api/health/ready` return 200 only when MongoDB and Redis are ready; otherwise they return 503.
+- Render health checks use `/health/live` so dependency hiccups do not trigger process restarts.
+- Docker health checks cover the backend, MongoDB, and Redis.
+- The internal HTTPS keep-alive ping uses `/health/live` and can be disabled with `KEEP_ALIVE_ENABLED=false` when Cron-job.org performs external pings.
+
+For Cron-job.org, call `https://chatraj-backend.onrender.com/health/live` every 10 minutes using GET and expect 200.
+
 ## Test commands
 
 ```powershell
