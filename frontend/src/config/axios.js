@@ -34,12 +34,9 @@ let _cachedSignedXsrf = null;
 
 axiosInstance.interceptors.request.use(
   async config => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    } else {
-      delete config.headers.Authorization;
-    }
+    // Session authentication is carried by the HTTP-only cookie. Do not copy
+    // bearer tokens into localStorage or request headers.
+    delete config.headers.Authorization;
 
     // Ensure XSRF header is present. Use cached value or the memoized fetch helper
     try {
@@ -50,7 +47,7 @@ axiosInstance.interceptors.request.use(
       // browsers that block third-party cookies). The backend will accept
       // this header as an alternative to cookie-based csurf validation.
       if (_cachedSignedXsrf) config.headers['X-CSRF-SIGNED'] = _cachedSignedXsrf;
-    } catch (e) {
+    } catch {
       // ignore in non-browser environments or when fetch fails
     }
 
@@ -66,8 +63,8 @@ axiosInstance.interceptors.response.use(
     const status = error.response ? error.response.status : null;
 
     if (status === 401) {
-      // Unauthorized: clear token and redirect if not already on login/register
-      localStorage.removeItem('token');
+      // Unauthorized: redirect if not already on login/register. The HTTP-only
+      // session cookie is cleared by the server; do not touch bearer storage.
       const path = window.location.pathname;
       if (path !== '/login' && path !== '/register' && path !== '/') {
         window.location.href = '/login';
@@ -126,7 +123,7 @@ export async function getCsrfToken() {
           _cachedSignedXsrf = signed;
         }
         return token;
-      } catch (e) {
+      } catch {
         return null;
       } finally {
         _xsrfFetchPromise = null;
@@ -134,7 +131,7 @@ export async function getCsrfToken() {
     })();
 
     return await _xsrfFetchPromise;
-  } catch (e) {
+  } catch {
     return null;
   }
 }

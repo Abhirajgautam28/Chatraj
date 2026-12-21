@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import { Suspense, lazy } from 'react';
 import { Route, BrowserRouter, Routes } from 'react-router-dom'
 import UserAuth from '../auth/UserAuth'
 import { ChatRajThemeProvider } from '../context/chatraj-theme.context';
@@ -36,6 +36,7 @@ const AppRoutes = () => {
                     <Route path="/categories" element={<UserAuth><Categories /></UserAuth>} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
+                    <Route path="/project/:projectId" element={<UserAuth><Project /></UserAuth>} />
                     <Route path="/project" element={<UserAuth><Project /></UserAuth>} />
                     <Route path="/logout" element={<Logout />} />
                     <Route path="/welcome-chatraj" element={<UserAuth><WelcomeChatRaj /></UserAuth>} />

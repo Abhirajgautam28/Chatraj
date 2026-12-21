@@ -18,7 +18,12 @@ import { dynamicCors } from './utils/cors.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { validateFileTree } from './utils/fileTree.js';
 import { logger } from './utils/logger.js';
+import crypto from 'node:crypto';
+
+const randomUUIDForCsrf = () => crypto.randomBytes(24).toString('base64url');
 import { logSanitizeError } from './utils/sanitizer.js';
+import mongoose from 'mongoose';
+import redisClient from './services/redis.service.js';
 import {
   verifySignedCsrfToken,
   createSignedCsrf,
@@ -150,7 +155,9 @@ if (process.env.NODE_ENV !== 'test') {
       // clients that cannot reliably use cookies (third-party cookie blocks,
       // strict privacy modes, etc.) can use this token as a fallback. The
       // signed token is time-limited and verified server-side.
-      const signed = createSignedCsrf();
+      const csrfSession = req.cookies['CSRF-SESSION'] || randomUUIDForCsrf();
+      res.cookie('CSRF-SESSION', csrfSession, { ...cookieOptions, httpOnly: true, sameSite: cookieOptions.sameSite });
+      const signed = createSignedCsrf(csrfSession);
       res.status(200).json({ csrfToken: token, signedCsrf: signed });
     } catch (err) {
       res.status(500).json({ error: 'Failed to generate CSRF token' });
@@ -158,11 +165,40 @@ if (process.env.NODE_ENV !== 'test') {
   });
 }
 
-app.get('/health', (req, res) => {
-    res.status(200).json({ 
-        status: 'ok',
-        timestamp: new Date().toISOString()
-    });
+const healthPayload = (overrides = {}) => ({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    ...overrides,
+});
+
+app.get(['/health', '/health/live', '/api/health'], (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(200).json(healthPayload());
+});
+
+app.get(['/health/ready', '/api/health/ready'], async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const mongoReady = mongoose.connection.readyState === 1;
+    let redisReady = true;
+
+    if (process.env.REDIS_URL || process.env.NODE_ENV === 'production') {
+        try {
+            if (typeof redisClient.ping !== 'function') redisReady = false;
+            else redisReady = (await redisClient.ping()) === 'PONG';
+        } catch (error) {
+            redisReady = false;
+        }
+    }
+
+    const ready = mongoReady && redisReady;
+    res.status(ready ? 200 : 503).json(healthPayload({
+        status: ready ? 'ok' : 'not_ready',
+        dependencies: {
+            mongo: mongoReady ? 'ready' : 'not_ready',
+            redis: redisReady ? 'ready' : 'not_ready',
+        },
+    }));
 });
 
 // Conditional CSRF middleware. For test runs we skip CSRF entirely to keep
@@ -203,7 +239,8 @@ if (process.env.NODE_ENV === 'test') {
       // persist third-party cookies in some browsers.
       try {
         const signedHeader = req.headers['x-csrf-signed'] || req.headers['x-csrf-signed-token'];
-        if (signedHeader && verifySignedCsrfToken(signedHeader)) {
+        const csrfSession = req.cookies['CSRF-SESSION'];
+        if (signedHeader && csrfSession && verifySignedCsrfToken(signedHeader, csrfSession)) {
           // Signed token valid — bypass csurf validation for this request.
           return next();
         }

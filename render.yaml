@@ -8,7 +8,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-    healthCheckPath: /health
+    healthCheckPath: /health/live
   - type: cron
     name: retry-pending-registrations
     env: node

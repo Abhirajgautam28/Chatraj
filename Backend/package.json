@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@google/generative-ai": "0.21.0",
+    "@socket.io/redis-adapter": "^8.3.0",
     "axios": "^1.22.0",
     "bcryptjs": "3.0.3",
     "cookie": "^2.0.2",
@@ -47,7 +48,7 @@
     "xss": "^1.0.17"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.5",
+    "@babel/core": "^8.1.8",
     "@babel/plugin-transform-optional-chaining": "^8.0.5",
     "@babel/preset-env": "^8.1.5",
     "babel-jest": "^30.5.1",

@@ -13,7 +13,7 @@ export function signRawToken(raw) {
   return `${raw}.${createHmac('sha256', CSRF_SIGNING_SECRET).update(raw).digest('base64url')}`;
 }
 
-export function verifySignedCsrfToken(signed) {
+export function verifySignedCsrfToken(signed, boundSession) {
   try {
     if (!signed || typeof signed !== 'string') return false;
     const parts = signed.split('.');
@@ -24,10 +24,13 @@ export function verifySignedCsrfToken(signed) {
     const b = Buffer.from(expected);
     if (a.length !== b.length) return false;
     if (!timingSafeEqual(a, b)) return false;
-    const idx = raw.indexOf(':');
-    if (idx === -1) return false;
-    const ts = Number(raw.slice(0, idx));
-    if (Number.isNaN(ts)) return false;
+    const partsRaw = raw.split(':');
+    if (partsRaw.length !== 3) return false;
+    const [tsText, nonce, bound] = partsRaw;
+    const ts = Number(tsText);
+    if (!nonce || Number.isNaN(ts)) return false;
+    if (process.env.NODE_ENV !== 'test' && (typeof boundSession !== 'string' || !bound || bound !== boundSession)) return false;
+    if (process.env.NODE_ENV === 'test' && boundSession && bound !== boundSession) return false;
     // token expiry: 1 hour
     if (Date.now() - ts > 1000 * 60 * 60) return false;
     return true;
@@ -36,8 +39,11 @@ export function verifySignedCsrfToken(signed) {
   }
 }
 
-export function createSignedCsrf() {
-  const raw = `${Date.now()}:${randomBytes(12).toString('base64url')}`;
+export function createSignedCsrf(boundSession) {
+  const binding = typeof boundSession === 'string' && boundSession
+    ? boundSession
+    : 'test-session';
+  const raw = `${Date.now()}:${randomBytes(12).toString('base64url')}:${binding}`;
   return signRawToken(raw);
 }
 

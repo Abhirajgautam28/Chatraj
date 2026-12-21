@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { encryptSecret, decryptSecret } from "../utils/encryption.js";
 
 const userSchema = new mongoose.Schema({
     firstName: {
@@ -33,7 +34,9 @@ const userSchema = new mongoose.Schema({
     googleApiKey: {
         type: String,
         select: false,
-        required: true
+        required: true,
+        set: encryptSecret,
+        get: decryptSecret
     },
     otp: {
         type: String,

@@ -1,7 +1,15 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { logger } from "../utils/logger.js";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+export class AiServiceError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.name = 'AiServiceError';
+        this.status = status;
+    }
+}
 const isUsableKey = (k) => typeof k === "string" && k.trim().length > 0 && k !== "YOUR_API_KEY_HERE";
 
 /**
@@ -94,10 +102,10 @@ const SYSTEM_INSTRUCTION = `You are an expert in MERN and Development. You have 
        
     `;
 
-const runModel = async (apiKey, prompt) => {
+const runModel = async (apiKey, prompt, modelName) => {
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({
-        model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+        model: modelName,
         generationConfig: {
             responseMimeType: "application/json",
             temperature: 0.4,
@@ -121,26 +129,27 @@ export const generateResult = async (prompt, userApiKey) => {
     if (isUsableKey(envKey) && envKey !== userApiKey) keys.push(envKey);
 
     if (keys.length === 0) {
-        return JSON.stringify({
-            text: 'AI is not available. Please set a valid GOOGLE_AI_KEY in your backend .env file or provide a valid user key.',
-            fileTree: null
-        });
+        throw new AiServiceError(503, 'AI is not configured. Provide a valid GOOGLE_AI_KEY or user key.');
     }
+
+    const models = [
+        process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+        process.env.GEMINI_FALLBACK_MODEL || 'gemini-2.0-flash',
+    ].filter((modelName, index, all) => modelName && all.indexOf(modelName) === index);
 
     let lastError;
     for (const key of keys) {
-        try {
-            return await runModel(key, prompt);
-        } catch (err) {
-            lastError = err;
-            logger.warn('AI generation failed' + (keys.length > 1 ? ' (trying next key)' : '') + ':', err && err.message ? String(err.message).replace(/key=[^&\s]+/gi, 'key=***') : err);
+        for (const modelName of models) {
+            try {
+                return await runModel(key, prompt, modelName);
+            } catch (err) {
+                lastError = err;
+                logger.warn(`AI generation failed with ${modelName}` + (keys.length > 1 ? ' (trying next key/model)' : ' (trying next model)'), err && err.message ? String(err.message).replace(/key=[^&\s]+/gi, 'key=***') : err);
+            }
         }
     }
     logger.error('AI generation failed for all keys');
-    return JSON.stringify({
-        text: 'The AI service is temporarily unavailable. Please check your Gemini API key or try again shortly.',
-        fileTree: null
-    });
+    throw new AiServiceError(503, 'The AI service is temporarily unavailable. Please check the Gemini API key or try again shortly.');
 };
 
 export default {

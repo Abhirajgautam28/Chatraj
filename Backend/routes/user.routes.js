@@ -56,9 +56,7 @@ router.post('/update-password', passwordLimiter, authMiddleware.authResetPasswor
 
 router.get('/profile', authLimiter, authMiddleware.authUser, userController.profileController);
 
-router.post('/logout', authLimiter, userController.logoutController);
-// GET kept for older clients that still call it; prefer POST (CSRF protected).
-router.get('/logout', authLimiter, userController.logoutController);
+router.post('/logout', authLimiter, authMiddleware.authUser, userController.logoutController);
 
 router.get('/all', authLimiter, authMiddleware.authUser, userController.getAllUsersController);
 

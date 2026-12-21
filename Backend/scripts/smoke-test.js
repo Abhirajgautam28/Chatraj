@@ -3,6 +3,8 @@ import util from 'util';
 
 const bases = [process.env.BASE_URL || 'http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080'];
 const endpoints = [
+  '/health/live',
+  '/health/ready',
   '/health',
   '/api/blogs',
   '/api/users/leaderboard',

@@ -7,6 +7,7 @@ import redisClient from '../services/redis.service.js';
 import { normalizeEmail } from '../utils/email.js';
 import { logger } from '../utils/logger.js';
 import { secureCompare } from '../utils/security.js';
+import { verifyRecaptchaToken } from '../utils/captcha.js';
 
 const isProd = () => process.env.NODE_ENV === 'production';
 
@@ -54,6 +55,8 @@ export const createUserController = async (req, res) => {
     if (!errors.isEmpty()) return response.error(res, 'Validation failed', 400, errors.array());
 
     try {
+        const captchaValid = await verifyRecaptchaToken(req.body && req.body.recaptchaToken, req.ip);
+        if (!captchaValid) return res.status(403).json({ error: 'reCAPTCHA verification failed' });
         const result = await userService.registerUser(req.body);
         return res.status(201).json({ message: result.message, email: result.email });
     } catch (err) {
@@ -148,6 +151,8 @@ export const loginController = async (req, res) => {
     if (!errors.isEmpty()) return response.error(res, 'Validation failed', 400, errors.array());
 
     try {
+        const captchaValid = await verifyRecaptchaToken(req.body && req.body.recaptchaToken, req.ip);
+        if (!captchaValid) return res.status(403).json({ error: 'reCAPTCHA verification failed' });
         const { email, password } = req.body;
         const result = await userService.loginUser(email, password);
         res.cookie('token', result.token, authCookieOptions());

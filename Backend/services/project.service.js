@@ -1,6 +1,7 @@
 import projectModel from '../models/project.model.js';
 import userModel from '../models/user.model.js';
 import mongoose from 'mongoose';
+import Message from '../models/message.model.js';
 import { validateFileTree, encodeFileTree, decodeFileTree } from '../utils/fileTree.js';
 
 export const createProject = async ({ name, userId, category, users = [] }) => {
@@ -16,6 +17,13 @@ export const createProject = async ({ name, userId, category, users = [] }) => {
     throw new Error('Invalid user id');
   }
 
+  let existing = null;
+  const existingQuery = projectModel.findOne({ name: String(name).trim().toLowerCase() });
+  existing = existingQuery && typeof existingQuery.select === 'function'
+    ? await existingQuery.select('_id')
+    : await existingQuery;
+  if (existing) throw new Error('Project name already exists');
+
   try {
     const project = await projectModel.create({
       name,
@@ -24,7 +32,7 @@ export const createProject = async ({ name, userId, category, users = [] }) => {
     });
     return project;
   } catch (error) {
-    if (error.code === 11000) {
+    if (error && (error.code === 11000 || error.code === '11000' || error?.keyPattern?.name || /duplicate key/i.test(error.message || ''))) {
       throw new Error('Project name already exists');
     }
     throw error;
@@ -202,6 +210,23 @@ export const updateSidebarSettings = async (projectId, userId, sidebar) => {
 };
 
 /** Merge `patch` (already normalised) into the stored tree; returns the merged, decoded tree. */
+export const getMessageHistory = async ({ projectId, userId, limit = 100, before }) => {
+    if (!mongoose.Types.ObjectId.isValid(projectId)) throw new Error('Invalid projectId');
+    const project = await projectModel.findOne({ _id: projectId, users: userId }).select('_id');
+    if (!project) throw new Error('Unauthorized access');
+
+    const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 100);
+    const query = { conversationId: projectId };
+    if (before) {
+        if (!mongoose.Types.ObjectId.isValid(before)) throw new Error('Invalid before cursor');
+        query._id = { $lt: before };
+    }
+
+    const messages = await Message.find(query).sort({ createdAt: -1, _id: -1 }).limit(safeLimit);
+    const nextCursor = messages.length === safeLimit ? String(messages[messages.length - 1]._id) : null;
+    return { messages: messages.reverse(), nextCursor };
+};
+
 export const mergeFileTree = async ({ projectId, patch, userId }) => {
     if (!projectId || !mongoose.Types.ObjectId.isValid(projectId)) {
         throw new Error("Invalid projectId");

@@ -10,6 +10,7 @@ import { mergeFileTree } from './project.service.js';
 import { normalizeAiFileTree } from '../utils/fileTree.js';
 import { isOriginAllowed } from '../utils/cors.js';
 import { logger } from '../utils/logger.js';
+import { createAdapter } from '@socket.io/redis-adapter';
 
 const MAX_MESSAGE_LENGTH = 5000;
 const MAX_EMOJI_LENGTH = 16;
@@ -37,6 +38,12 @@ export const initializeSocket = (server) => {
         maxHttpBufferSize: 1e6,
     });
 
+    if (process.env.REDIS_URL && typeof redisClient.duplicate === 'function') {
+        const pubClient = redisClient.duplicate();
+        const subClient = redisClient.duplicate();
+        io.adapter(createAdapter(pubClient, subClient));
+    }
+
     // Authentication + authorization: a socket may only join the room of a project it belongs to.
     io.use(async (socket, next) => {
         try {
@@ -46,11 +53,24 @@ export const initializeSocket = (server) => {
             }
 
             const authHeader = socket.handshake.headers && socket.handshake.headers.authorization;
-            const token = (socket.handshake.auth && socket.handshake.auth.token) || (authHeader && authHeader.split(' ')[1]);
+            const cookieHeader = socket.handshake.headers && socket.handshake.headers.cookie;
+            const cookies = {};
+            if (cookieHeader) {
+                for (const part of cookieHeader.split(';')) {
+                    const separator = part.indexOf('=');
+                    if (separator > -1) cookies[part.slice(0, separator).trim()] = decodeURIComponent(part.slice(separator + 1).trim());
+                }
+            }
+            const token = cookies.token || (socket.handshake.auth && socket.handshake.auth.token) || (authHeader && authHeader.split(' ')[1]);
             if (!token) return next(new Error('Authentication error'));
 
             let blacklisted = null;
-            try { blacklisted = await redisClient.get(token); } catch (e) { logger.warn('Socket blacklist check failed:', e && e.message); }
+            try {
+                blacklisted = await redisClient.get(token);
+            } catch (e) {
+                logger.warn('Socket blacklist check failed:', e && e.message);
+                if (process.env.NODE_ENV === 'production') return next(new Error('Authentication service unavailable'));
+            }
             if (blacklisted) return next(new Error('Authentication error'));
 
             const decoded = jwt.verify(token, process.env.JWT_SECRET);

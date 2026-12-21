@@ -12,7 +12,8 @@ import {
   updateFileTree,
   getProjectSettings,
   updateProjectSettings,
-  getProjectShowcase
+  getProjectShowcase,
+  getMessageHistory
 } from '../controllers/project.controller.js';
 import { authUser } from '../middleware/auth.middleware.js';
 
@@ -90,6 +91,7 @@ router.put('/settings/:projectId',
 )
 
 router.get('/showcase', projectLimiter, getProjectShowcase);
+router.get('/messages/:projectId', projectLimiter, authUser, getMessageHistory);
 
 
 export default router;

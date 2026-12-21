@@ -133,6 +133,21 @@ export const getProjectShowcase = async (req, res) => {
     }
 }
 
+export const getMessageHistory = async (req, res) => {
+    try {
+        const result = await projectService.getMessageHistory({
+            projectId: req.params.projectId,
+            userId: req.user._id,
+            limit: req.query.limit,
+            before: req.query.before,
+        });
+        return response.success(res, result);
+    } catch (err) {
+        const status = err.message === 'Unauthorized access' ? 403 : 400;
+        return res.status(status).json({ error: err.message });
+    }
+};
+
 export const getProjectById = async (req, res) => {
     try {
         const project = await projectService.getProjectById({

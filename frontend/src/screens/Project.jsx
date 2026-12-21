@@ -1,12 +1,9 @@
 import React, { useRef, useState, useEffect, useContext } from 'react'
 import { UserContext } from '../context/user.context'
 import { ThemeContext } from '../context/theme.context'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import axios from '../config/axios'
-import Markdown from 'markdown-to-jsx'
-import { getWebContainer } from '../config/webContainer'
 import Avatar from '../components/Avatar';
-import EmojiPicker from '../components/EmojiPicker';
 import FileIcon from '../components/FileIcon';
 import 'highlight.js/styles/github.css';
 import 'highlight.js/styles/github-dark.css';
@@ -34,6 +31,19 @@ import {
 } from '../utils/projectUtils';
 import { PROJECT_TRANSLATIONS } from '../config/translations';
 
+const deepMerge = (base, override) => {
+  if (!override || typeof override !== 'object' || Array.isArray(override)) return base;
+  const result = { ...base };
+  Object.entries(override).forEach(([key, value]) => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      result[key] = deepMerge(result[key] && typeof result[key] === 'object' ? result[key] : {}, value);
+    } else {
+      result[key] = value;
+    }
+  });
+  return result;
+};
+
 function useProjectTranslation(language) {
   return React.useMemo(() => {
     const lang = PROJECT_TRANSLATIONS[language] ? language : 'en-US';
@@ -46,6 +56,7 @@ function useProjectTranslation(language) {
 
 const Project = () => {
   const location = useLocation()
+  const { projectId: routeProjectId } = useParams()
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedUserId, setSelectedUserId] = useState(new Set())
@@ -65,7 +76,7 @@ const Project = () => {
   const [searchTerm, setSearchTerm] = useState("")
   const [showSearch, setShowSearch] = useState(false)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
-  const projectId = project?._id;
+  const projectId = routeProjectId || project?._id;
   const { on, off, emit } = useSocket(projectId);
 
   const [typingUsers, setTypingUsers] = useState(new Set());
@@ -278,6 +289,17 @@ const Project = () => {
         logger.error('Failed to load project:', err);
       });
     axios
+      .get(`/api/projects/messages/${projectId}?limit=100`)
+      .then((res) => {
+        if (!cancelled) {
+          const history = unwrap(res)?.messages;
+          if (Array.isArray(history)) setMessages(deduplicateMessages(history));
+        }
+      })
+      .catch((err) => {
+        logger.error('Failed to load message history:', err);
+      });
+    axios
       .get("/api/users/all")
       .then((res) => {
         if (!cancelled) setUsers(unwrap(res)?.users || []);
@@ -358,22 +380,37 @@ const Project = () => {
   useEffect(() => {
     if (!dirtyRef.current || !projectId) return undefined;
     clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      dirtyRef.current = false;
+    let attempt = 0;
+    const saveWithRetry = () => {
+      attempt += 1;
       axios.put('/api/projects/update-file-tree', { projectId, fileTree })
+        .then(() => {
+          dirtyRef.current = false;
+        })
         .catch((err) => {
           dirtyRef.current = true;
-          logger.error('Autosave failed:', err);
+          logger.error(`Autosave failed (attempt ${attempt}):`, err);
+          if (attempt < 4) saveTimerRef.current = setTimeout(saveWithRetry, 500 * (2 ** (attempt - 1)));
         });
-    }, 1200);
+    };
+    saveTimerRef.current = setTimeout(saveWithRetry, 1200);
     return () => clearTimeout(saveTimerRef.current);
   }, [fileTree, projectId]);
   // Flush pending edits when leaving the project.
-  useEffect(() => () => {
-    if (dirtyRef.current && projectId && fileTreeRef.current) {
-      dirtyRef.current = false;
-      axios.put('/api/projects/update-file-tree', { projectId, fileTree: fileTreeRef.current }).catch(() => { });
-    }
+  useEffect(() => {
+    const flushPendingEdits = () => {
+      if (dirtyRef.current && projectId && fileTreeRef.current) {
+        axios.put('/api/projects/update-file-tree', {
+          projectId,
+          fileTree: fileTreeRef.current
+        }).catch(() => { });
+      }
+    };
+    window.addEventListener('beforeunload', flushPendingEdits);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingEdits);
+      flushPendingEdits();
+    };
   }, [projectId]);
 
   useEffect(() => {
@@ -413,20 +450,10 @@ const Project = () => {
     return () => off("message-reaction", handleReactionUpdate);
   }, [on, off]);
 
-  // Patch messages to simulate readBy for current user's messages
-  const patchedMessages = React.useMemo(() => {
-    return messages.map(msg => {
-      if (msg.sender && msg.sender?._id === user?._id) {
-        return { ...msg, readBy: [user?._id, 'other-user'] };
-      }
-      return msg;
-    });
-  }, [messages, user?._id]);
-
   const filteredMessages = React.useMemo(() => {
-    if (!searchTerm) return patchedMessages;
+    if (!searchTerm) return messages;
     const lowerSearch = searchTerm.toLowerCase();
-    return patchedMessages.filter((msg) => {
+    return messages.filter((msg) => {
       // Check direct message content
       if (msg.message.toLowerCase().includes(lowerSearch)) return true;
       // Also search inside AI JSON response text if applicable
@@ -438,7 +465,7 @@ const Project = () => {
       }
       return false;
     });
-  }, [patchedMessages, searchTerm]);
+  }, [messages, searchTerm]);
 
   const groupedMessages = React.useMemo(() => {
     return groupMessagesByDate(filteredMessages);
@@ -520,7 +547,7 @@ const Project = () => {
           const serverSettings = unwrap(res)?.settings;
           if (serverSettings && Object.keys(serverSettings).length > 0) {
             setSettings(prev => {
-              const merged = { ...prev, ...serverSettings };
+              const merged = deepMerge(prev, serverSettings);
               lastSyncedSettingsRef.current = JSON.stringify(merged);
               return merged;
             });
@@ -589,7 +616,7 @@ const Project = () => {
         vimMode,
       },
     }));
-  }, [vimMode]);
+  }, [vimMode, setSettings]);
 
   if (!project) {
     return null;
