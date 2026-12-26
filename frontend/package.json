@@ -77,6 +77,6 @@
   },
   "overrides": {
     "dompurify": "^3.4.2",
-    "js-yaml": "^4.1.1"
+    "js-yaml": "^4.3.3"
   }
 }
