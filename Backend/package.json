@@ -40,7 +40,7 @@
     "mongodb": "7.10.0",
     "mongoose": "^9.13.1",
     "morgan": "1.12.1",
-    "nodemailer": "^10.6.6",
+    "nodemailer": "^11.3.0",
     "nodemon": "3.1.14",
     "path-to-regexp": "^9.0.1",
     "socket.io": "4.8.4",
@@ -49,11 +49,11 @@
   },
   "devDependencies": {
     "@babel/core": "^8.1.8",
-    "@babel/plugin-transform-optional-chaining": "^8.0.5",
+    "@babel/plugin-transform-optional-chaining": "^8.1.8",
     "@babel/preset-env": "^8.1.5",
     "babel-jest": "^30.5.1",
     "jest": "^30.5.2",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.6",
     "socket.io-client": "4.8.4",
     "supertest": "^7.3.2"
   }
